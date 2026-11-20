@@ -75,25 +75,54 @@ export function makeBed(scene){
  staticParts.traverse(p=>p.layers.set(SUBMERGED));
  // Kelp blades share one mesh. Anchored bases stay fixed as the current flexes their tips.
  const kelpPos=[],kelpColor=[],kelpIndex=[],bend=[];
+ const kelpRng=randomStream(7891);
+ const darkBlade=new T.Color('#3a4f36'), lightBlade=new T.Color('#8c8651');
  for(let k=0;k<24;k++){
-  const side=k%4,u=(rng()-.5)*9.2,n=(3.8+rng()*.91);const bx=[u,n,-u,-n][side],bz=[n,-u,-n,u][side];
-  for(let j=0;j<5;j++){
-   const x=bx+(rng()-.5)*.20,z=bz+(rng()-.5)*.19,y=bedHeight(x,z)-.025,H=.19+rng()*.50,angle=rng()*6.28,lean=.08+rng()*.13,base=kelpPos.length/3;
-   const tone=new T.Color().setHSL(.34+rng()*.066,.26,.20+rng()*.09);
-   for(let i=0;i<=22;i++){
-    const f=i/22,w=(.006+.028*Math.sin(f*Math.PI))*(1-f*.65),osc=Math.sin(f*5+angle)*lean*f,twist=angle+.73*Math.sin(f*3.2+angle)*f;
-    for(let j=0;j<5;j++){
-     const across=j*.5-1,curl=.15*w*Math.sin(f*22+angle)*across**2,midrib=.16*w*Math.exp(-16*across*across);
-     kelpPos.push(x+osc+Math.cos(twist)*w*across-Math.sin(twist)*(curl+midrib),
-       y+H*f+curl*.4,z+f*f*.066+Math.sin(twist)*w*across+Math.cos(twist)*(curl+midrib));
-     const sheen=.65+f*.6+.093*(1-Math.abs(across));kelpColor.push(tone.r*sheen,tone.g*sheen,tone.b*sheen);bend.push(f*f);
-     if(i&&j){const q=base+i*5+j;kelpIndex.push(q-6,q-5,q,q-6,q,q-1)}
+  const side=k%4, u=(kelpRng()-.5)*9.2, n=3.8+kelpRng()*.91;
+  const bx=[u,n,-u,-n][side], bz=[n,-u,-n,u][side];
+  const fan=kelpRng()*Math.PI*2, vigor=.69+.58*kelpRng();
+  const blades=8+Math.floor(kelpRng()*5);
+  for(let j=0;j<blades;j++){
+   const a=fan+j*2.4+.47*(kelpRng()-.5), dx=Math.cos(a), dz=Math.sin(a);
+   const seniority=j/(blades-1), spread=.023+.08*seniority;
+   const x=bx+spread*dx,z=bz+spread*dz,y=bedHeight(x,z)-.019;
+   const H=vigor*(.22+.41*seniority+.20*kelpRng());
+   const width=vigor*(.018+.027*seniority+.012*kelpRng());
+   const reach=H*(.16+.43*seniority), twist=.63*(kelpRng()-.5);
+   const tone=darkBlade.clone().lerp(lightBlade,.12+kelpRng()*.65);
+   const base=kelpPos.length/3,rows=18;
+   for(let i=0;i<=rows;i++){
+    const f=i/rows, arch=f*f*(2-f);
+    const w=width*(.075+.925*Math.pow(Math.sin(f*Math.PI),.74))*(1+.087*Math.sin(23*f+a));
+    const bearing=a+twist*f+.31*Math.sin(f*4+a)*f;
+    const nx=-Math.sin(bearing),nz=Math.cos(bearing);
+    const cx=x+reach*arch*dx+.076*f*f, cz=z+reach*arch*dz+.03*Math.sin(f*6+a)*arch;
+    const cy=y+H*(f-(.27*seniority)*f*f*f);
+    for(let col=0;col<5;col++){
+     const across=(col-2)*.5;
+     const fold=w*(.25*Math.exp(-16*across*across)+across**2*.25*Math.sin(f*18+a+across));
+     kelpPos.push(cx+nx*w*across+dx*fold,cy+fold*.42,cz+nz*w*across+dz*fold);
+     const sheen=(.65+f*.56)*(col===2?1.19:1);
+     kelpColor.push(tone.r*sheen,tone.g*sheen,tone.b*sheen);bend.push(arch);
+     if(i&&col){const q=base+i*5+col;kelpIndex.push(q-6,q-5,q,q-6,q,q-1)}
     }
    }
   }
  }
- const kelpGeom=new T.BufferGeometry();kelpGeom.setAttribute('position',new T.Float32BufferAttribute(kelpPos,3));kelpGeom.setAttribute('color',new T.Float32BufferAttribute(kelpColor,3));kelpGeom.setAttribute('bend',new T.Float32BufferAttribute(bend,1));kelpGeom.setIndex(kelpIndex);kelpGeom.computeVertexNormals();
- const clock={value:0},kelpMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.7,side:T.DoubleSide});kelpMat.onBeforeCompile=s=>{s.uniforms.tideTime=clock;s.vertexShader='uniform float tideTime;attribute float bend;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.x+=.075*bend*sin(tideTime*1.25+position.z*2.1+position.x);')};const fronds=new T.Mesh(kelpGeom,kelpMat);fronds.layers.set(SUBMERGED);scene.add(fronds);
+ const kelpGeom=new T.BufferGeometry();
+ kelpGeom.setAttribute('position',new T.Float32BufferAttribute(kelpPos,3));
+ kelpGeom.setAttribute('color',new T.Float32BufferAttribute(kelpColor,3));
+ kelpGeom.setAttribute('bend',new T.Float32BufferAttribute(bend,1));
+ kelpGeom.setIndex(kelpIndex);kelpGeom.computeVertexNormals();
+ const clock={value:0},kelpMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.64,side:T.DoubleSide});
+ kelpMat.onBeforeCompile=s=>{
+  s.uniforms.tideTime=clock;
+  s.vertexShader='uniform float tideTime;attribute float bend;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+   float current=sin(tideTime*.91 + position.z*1.4 + position.x*.46);
+   float eddy=sin(tideTime*1.57 + position.x*1.1 - position.z*1.64);
+   transformed.xz+=bend*vec2(.072*current+.018*eddy,.034*current-.022*eddy);`);
+ };
+ const fronds=new T.Mesh(kelpGeom,kelpMat);fronds.layers.set(SUBMERGED);scene.add(fronds);
  const geom=latheFish();
  const schools=[1.0,3.7,6.1,10.4,15,21,28.0,34,38.4].map((depth,i)=>{
   const fishCount=9+(i===0?10:0)-(i>3?2:0);

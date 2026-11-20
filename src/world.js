@@ -2,7 +2,7 @@ import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {driftingLife} from './drifters.js';
 import {diveView} from './dive.js';
-import {SECTION_DEPTH, EXTERIOR, WIDE_TARGET_Y} from './depths.js';
+import {SECTION_DEPTH, EXTERIOR, WIDE_TARGET_Y, SEA_WIDTH} from './depths.js';
 import {viewpoints} from './viewpoints.js';
 import {makeBed} from './seabed.js';
 import {offshoreParticles} from './offshore-particles.js';
@@ -13,6 +13,7 @@ import {ocean} from './ocean.js';
 import {createSpectralSea} from './spectral-sea.js';
 import {seaReflection} from './sea-reflection.js';
 import {channelBuoy as buoy,silverGull as bird} from './coastal-models.js';
+import {dioramaSurround} from './diorama-surround.js';
 import {vessel} from './models.js';
 
 export function startWorld(host,weather,onLightning){
@@ -31,13 +32,12 @@ const pod=dolphins(scene);
 const reflection=seaReflection(scene,renderer,[boat.p,marker,...birds.map(b=>b.p),...pod],[sky,key,rim]);
 const uniforms=ocean(scene,field,reflection);
 const updateOffshore = offshoreParticles(scene,uniforms);
-// Grounding shadow below the cutaway plinth.
-const tile=document.createElement('canvas');tile.width=tile.height=128;const ctx=tile.getContext('2d');const grad=ctx.createRadialGradient(64,64,3,64,64,64);grad.addColorStop(0,'rgba(0,0,0,.85)');grad.addColorStop(.62,'rgba(0,0,0,.56)');grad.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=grad;ctx.fillRect(0,0,128,128);
-const shadow=new T.Mesh(new T.PlaneGeometry(34,32),new T.MeshBasicMaterial({map:new T.CanvasTexture(tile),transparent:true,depthWrite:false}));shadow.rotation.x=-Math.PI/2;shadow.position.y=-SECTION_DEPTH-.20;shadow.layers.set(EXTERIOR);scene.add(shadow);
+const lightFloor=dioramaSurround(scene,{width:SEA_WIDTH,floorY:-SECTION_DEPTH-.165,layer:EXTERIOR,receiveShadow:false});
+const floorTint=new T.Color(weather.field),targetFloor=new T.Color(weather.field);
 const status=document.querySelector('#scene-status'),tag=document.querySelector('#tag');status.hidden=true;const needle=document.querySelector('#needle');
 let lastFlashPhase=3;
 let state=weather,t=2,amp=state.amp,rainLevel=state.rain,elapsed=0,tagLife=0,tagAt=null,lost=false;
-const targetDeep=new T.Color(),targetLit=new T.Color(),targetSun=new T.Color(),targetSky=new T.Color();function set(w){state=w;targetDeep.set(w.deep);targetLit.set(w.lit);targetSun.set(w.sun);targetSky.set(w.sky)}
+const targetDeep=new T.Color(),targetLit=new T.Color(),targetSun=new T.Color(),targetSky=new T.Color();function set(w){state=w;targetDeep.set(w.deep);targetLit.set(w.lit);targetSun.set(w.sun);targetSky.set(w.sky);targetFloor.set(w.field)}
 set(state);
 const ray=new T.Raycaster(),pointer=new T.Vector2();let down=null;
 host.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY]});host.addEventListener('pointerup',e=>{if(dive.active||!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;const r=host.getBoundingClientRect();pointer.set((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2);ray.setFromCamera(pointer,camera);const hits=ray.intersectObjects([boat.p,marker,...birds.map(x=>x.p)],true);if(!hits.length)return;let o=hits[0].object;while(o.parent&&!([boat.p,marker,...birds.map(x=>x.p)].includes(o)))o=o.parent;tag.textContent=o===boat.p?'归潮号 · 驾驶室顶上睡着一只橘猫':o===marker?'黄色航标 · 铃声随浪起伏':'银鸥 · 正在等一条漏网的鱼';tag.hidden=false;tagAt=hits[0].point.clone();tagLife=4.5});
@@ -61,6 +61,8 @@ const flashPhase=(elapsed+3)%17;
 if(flashPhase<lastFlashPhase && rainLevel>.4 && !dive.active)onLightning?.();
 lastFlashPhase=flashPhase;
 const flash=rainLevel*(Math.exp(-100*Math.max(0,flashPhase))*.55+(flashPhase>.26?Math.exp(-35*(flashPhase-.26))*.36:0));uniforms.flash.value=flash;const gold=uniforms.sunset.value;key.position.set(-5-2*gold,10-6.5*gold,5-9.3*gold);rim.intensity=1.23+flash*4;sky.intensity=1.25-rainLevel*.44;key.intensity=2.50-rainLevel*1.07+flash*4;
+floorTint.lerp(targetFloor,k);
+lightFloor(floorTint,key.color,key.position,.77-.47*rainLevel+flash*1.2);
 const x=.38,z=.44;const mid=wave(x,z),bow=wave(x+1.75,z),stern=wave(x-1.75,z);
 const heave=.45*mid+.275*(bow+stern)+amp*.145;boat.p.position.set(x,heave+.08,z);boat.p.rotation.z=Math.atan2(wave(x+1.5,z)-wave(x-1.5,z),3)*.77;boat.p.rotation.x=-Math.atan2(wave(x,z+.6)-wave(x,z-.6),1.2)*.42;boat.trimPennant(t,Math.min(1,amp));boat.radar.rotation.y=t*1.5;
 marker.position.set(6.0,wave(6.0,-4.5),-4.5);marker.rotation.z=Math.atan2(wave(6.24,-4.5)-wave(5.76,-4.5),.48)*.42;

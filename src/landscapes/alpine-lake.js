@@ -91,10 +91,15 @@ function relief(x, z) {
   const apron = (fb(x * 1.2 - 6, z * 1.2 + 13) - 0.49) * 0.32;
   return Math.max(-0.77, peak - 0.09 - erosion + apron + (warp - 0.5) * 0.36);
 }
-function tree(batch, x, y, z, h, phase, rnd, larch) {
+function tree(batch, phase, rnd, larch, snowline) {
+  const x = 0, y = 0, z = 0, h = 1;
   const trunk = color('#614d39'),
     lean = (rnd() - 0.5) * 0.07 * h;
-  batch.tri(v3(x - h * 0.027, y, z), v3(x + h * 0.027, y, z), v3(x + lean, y + h * 0.93, z), trunk);
+  for (let i = 0; i < 5; i++) {
+    const a = i * 2 * Math.PI / 5, b = (i + 1) * 2 * Math.PI / 5;
+    batch.tri(v3(.032 * Math.cos(a), 0, .032 * Math.sin(a)),
+      v3(lean, .97, 0), v3(.032 * Math.cos(b), 0, .032 * Math.sin(b)), trunk);
+  }
   const base = color(
     larch
       ? ['#729076', '#728654', '#c89146', '#859491'][phase]
@@ -102,8 +107,8 @@ function tree(batch, x, y, z, h, phase, rnd, larch) {
   );
   base.multiplyScalar(0.8 + 0.39 * rnd());
   const frost = color('#d6dfd8'),
-    layers = 5,
-    rad = h * (0.228 + rnd() * 0.084),
+    layers = larch ? 6 : 7,
+    rad = (larch ? 0.31 : 0.34) + rnd() * 0.07,
     rotation = rnd() * Math.PI;
   for (let i = 0; i < layers; i++) {
     const f = i / layers,
@@ -112,20 +117,20 @@ function tree(batch, x, y, z, h, phase, rnd, larch) {
       ax = x + lean * f;
     const rise = h * (0.23 - 0.09 * f),
       spin = rotation + i * 2.4,
-      n = 5;
+      n = (larch ? 6 : 7) - (i === layers - 1 ? 2 : 0);
     for (let j = 0; j < n; j++) {
       const angle = spin + (j * 2 * Math.PI) / n,
         rr = size * (0.84 + 0.3 * rnd()),
         ex = Math.cos(angle),
         ez = Math.sin(angle),
-        width = rr * 0.52;
+        width = rr * (larch && phase === 3 ? 0.23 : 0.51);
       const tip = v3(ax + ex * rr, center - rise * (0.07 + 0.22 * rnd()), z + ez * rr),
         shade = base.clone().multiplyScalar(0.81 + 0.25 * rnd() + 0.14 * f),
         upper = shade.clone().multiplyScalar(1.15);
       const root = v3(ax, center + rise, z),
         tipShade = shade.clone().multiplyScalar(0.92);
       let previous;
-      const snowy = phase === 3 || (phase === 0 && y > 1.18 && rnd() > 0.74);
+      const snowy = phase === 3 || (phase === 0 && snowline && rnd() > 0.74);
       for (let station = 0; station < 5; station++) {
         const t = station / 4;
         const spine = root.clone().lerp(tip, t);
@@ -141,7 +146,17 @@ function tree(batch, x, y, z, h, phase, rnd, larch) {
         l.y -= w * 0.39;
         r.y -= w * 0.48;
         l.x += ex * w * 0.35;
+        l.z += ez * w * 0.35;
+        r.x += ex * w * 0.35;
         r.z += ez * w * 0.35;
+        if (station === 2 || station === 3) {
+          for (const side of [-1, 1]) {
+            const verge = side < 0 ? r : l;
+            const fork = verge.clone().addScaledVector(v3(ex - ez * side, -0.46, ez + ex * side), w * 0.52);
+            const heel = verge.clone().lerp(root, 0.32);
+            batch.tri(heel, fork, spine, shade, upper, shade);
+          }
+        }
         if (previous) {
           const [pl, pc, pr] = previous;
           batch.tri(pl, pc, l, shade, upper, tipShade);
@@ -219,8 +234,8 @@ export function buildLake(root, phase) {
   const mountains = terrain(root, relief, tint, rock, 300);
   addRockGrain(mountains);
   const particleCanopy = [];
-  const forest = triangles(),
-    talus = triangles();
+  const groves = new Map(), talus = triangles();
+  const transform = new T.Object3D();
   // Seed groves first, then thin their outer edge into shoreline and high-elevation saplings.
   for (let i = 0; i < 470; i++) {
     let cx = rnd() * 9.8 - 4.9,
@@ -247,19 +262,32 @@ export function buildLake(root, phase) {
       if (talusField(x, z) > 0.78 && rnd() < 0.86) continue;
       const h = (0.2 + rnd() * 0.27 + 0.095 * (1 - r / spread)) * (1 - 0.21 * y);
       if (k % 3 === 0) particleCanopy.push([x, y + h * 0.83, z]);
-      tree(
-        forest,
-        x,
-        y - 0.018,
-        z,
-        h,
-        phase,
-        random(67321 + i * 391 + k * 73),
-        kind + 0.26 * (rnd() - 0.5) > 0.65,
-      );
+      const variant = random(67321 + i * 391 + k * 73);
+      const larch = kind + 0.26 * (rnd() - 0.5) > 0.65;
+      const snowline = phase === 0 && y > 1.18;
+      const shape = Math.floor(variant() * 3);
+      const key = shape + (larch ? 3 : 0) + (snowline ? 6 : 0);
+      if (!groves.has(key)) groves.set(key, { larch, snowline, instances: [] });
+      transform.rotation.y = variant() * Math.PI * 2;
+      const breadth = h * (0.92 + 0.18 * variant());
+      transform.scale.set(breadth, h * 1.15, breadth);
+      transform.position.set(x, y - 0.018, z);
+      transform.updateMatrix();
+      groves.get(key).instances.push(transform.matrix.clone());
     }
   }
-  forest.mesh(root);
+  // Crowns share their fine branch geometry. Rotation, width and height vary
+  // independently so even dense groups have an uneven, layered silhouette.
+  for (const [key, { larch, snowline, instances }] of groves) {
+    const branches = triangles();
+    tree(branches, phase, random(57321 + key * 137), larch, snowline);
+    const source = branches.mesh(root);
+    source.removeFromParent();
+    const canopy = new T.InstancedMesh(source.geometry, source.material, instances.length);
+    instances.forEach((matrix, i) => canopy.setMatrixAt(i, matrix));
+    canopy.castShadow = canopy.receiveShadow = true;
+    root.add(canopy);
+  }
   for (let i = 0; i < 5300; i++) {
     const x = rnd() * 9.93 - 4.965,
       z = rnd() * 9.93 - 4.965,

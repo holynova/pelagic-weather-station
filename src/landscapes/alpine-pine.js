@@ -68,6 +68,40 @@ function twistedWood(batch, points, radii, bark, rnd, sides = 13) {
     }
   }
 }
+// A year's growth on one pine twig. Pairs of fine needles grow from a
+// common sheath, opening farther apart on the older part of the shoot.
+function needleShoot(dark, light, phase) {
+  const rng = random(381);
+  const batch = triangles();
+  const wood = color(phase === 2 ? '#795b42' : '#9e7950');
+  const stemAt = t => v3(t * .34, .055 * t * t, .012 * Math.sin(Math.PI * t));
+  taper(batch, [stemAt(0), stemAt(.5), stemAt(1)], [.014, .011, .004], wood, rng, 7);
+  const frosted = color('#e0ede1');
+  for (let i = 0; i < 18; i++) {
+    const t = (i + .25) / 18;
+    const foot = stemAt(t), spin = i * 2.40 + rng() * .25;
+    const length = (.138 + .064 * rng()) * (1 - .24 * t);
+    for (const pair of [-1, 1]) {
+      const a = spin + pair * (.16 + .16 * rng());
+      const spread = length * (.88 - .28 * t);
+      const tip = foot.clone().add(v3(length * (.48 + .37 * t), spread * Math.sin(a), spread * Math.cos(a)));
+      const mid = foot.clone().lerp(tip, .50);
+      mid.y += length * .14;
+      const halfWidth = .006 + rng() * .003;
+      const cross = v3(0, Math.cos(a), -Math.sin(a)).multiplyScalar(halfWidth);
+      const left = mid.clone().sub(cross), right = mid.clone().add(cross);
+      const ridge = mid.clone().add(v3(-.002, .003 * Math.sin(a), .003 * Math.cos(a)));
+      const edge = dark.clone().lerp(light, .10 + .45 * rng() + .12 * t);
+      const rib = edge.clone().lerp(light, .44);
+      const end = rib.clone().lerp(phase === 1 ? frosted : light, phase === 1 ? .72 : .38);
+      batch.tri(foot, left, ridge, edge, edge, rib);
+      batch.tri(foot, ridge, right, edge, rib, edge);
+      batch.tri(left, tip, ridge, edge, end, rib);
+      batch.tri(ridge, tip, right, rib, end, edge);
+    }
+  }
+  return batch.mesh(new T.Group(), { roughness: phase === 2 ? .39 : .79 });
+}
 export function buildPine(root, phase) {
   const rnd = random(50116),
     stone = color('#6b7272'),
@@ -199,6 +233,8 @@ export function buildPine(root, phase) {
     caps = [],
     needleDark = color(['#30594b', '#46655d', '#264e44', '#3b5a4f'][phase]),
     needleLight = color(['#69926b', '#b6cec2', '#4b7967', '#799d82'][phase]);
+  const shoot = needleShoot(needleDark, needleLight, phase);
+  const pose = new T.Object3D(), shootTint = new T.Color();
   // Azimuth, reach, stem index, rise. The leeward limbs make broad, asymmetric shelves.
   const branchPlan = [
     [0.35, 2.3, 3, 0.5],
@@ -221,7 +257,6 @@ export function buildPine(root, phase) {
     group.position.copy(axis[index]);
     tree.add(group);
     const bs = triangles(),
-      leaves = triangles(),
       powder = triangles(),
       d = v3(Math.cos(angle), 0, Math.sin(angle)),
       side = v3(-d.z, 0, d.x);
@@ -239,83 +274,54 @@ export function buildPine(root, phase) {
       point(1, 0.028, rise),
     ];
     twistedWood(bs, main, [0.093 * len, 0.056 * len, 0.035 * len, 0.02 * len, 0.007], bark, rnd, 9);
-    for (let k = 0; k < 9; k++) {
-      let t = 0.28 + (0.72 * k) / 9,
-        sg = k % 2 ? -1 : 1,
-        w = (0.25 + 0.27 * Math.sin(t * 3)) * Math.min(len, 1.55) * sg;
-      let start = point(t, 0.06 * Math.sin(t * 3.14), rise * t * t - 0.075),
-        end = point(t + 0.2 + rnd() * 0.07, w, rise * t * t + 0.17 + rnd() * 0.14);
+    const spine = new T.CatmullRomCurve3(main);
+    const laterals = len > 1.25 ? 13 : 10;
+    const shootsPerLateral = 8;
+    const foliage = new T.InstancedMesh(shoot.geometry, shoot.material, laterals * shootsPerLateral);
+    for (let k = 0; k < laterals; k++) {
+      const t = .24 + .74 * k / (laterals - 1);
+      const sideSign = k % 2 ? -1 : 1;
+      const wing = (.27 + .34 * Math.sin(Math.PI * t)) * Math.min(len, 1.65) * sideSign;
+      const start = spine.getPoint(t);
+      const end = start.clone().addScaledVector(d, .24 + len * .12).addScaledVector(side, wing);
+      end.y += .15 + .18 * rnd() + .12 * t;
       particleCanopy.push(end.clone().add(group.position).add(tree.position).toArray());
-      let mid = start.clone().lerp(end, 0.49);
-      mid.y -= 0.04;
-      taper(bs, sample([start, mid, end], 4), [0.034, 0.027, 0.02, 0.013, 0.007], bark, rnd, 10);
-      for (let h = 0; h < 6; h++) {
-        const q = mid.clone().lerp(end, 0.1 + h * 0.16),
-          a = angle + sg * (0.32 + h * 0.17) + (rnd() - 0.5) * 0.6,
-          ax = v3(Math.cos(a), 0, Math.sin(a)),
-          across = v3(-ax.z, 0, ax.x),
-          shoot = 0.1 + rnd() * 0.14,
-          tip = q.clone().addScaledVector(ax, shoot);
-        tip.y += 0.09 + rnd() * 0.13;
-        taper(bs, [q, tip], [0.011, 0.004], bark, rnd, 5);
-        for (let m = 0; m < 25; m++) {
-          let tt = m / 25,
-            base = q.clone().lerp(tip, tt),
-            spin = m * 2.4 + rnd() * 0.37;
-          const reach = (0.065 + rnd() * 0.067) * (1 - 0.26 * tt),
-            tx = base
-              .clone()
-              .addScaledVector(across, Math.cos(spin) * reach)
-              .addScaledVector(ax, 0.05 + rnd() * 0.06);
-          tx.y += 0.025 + Math.sin(spin) * reach * 0.72;
-          let thickness = 0.005 + rnd() * 0.004,
-            off = across.clone().multiplyScalar(thickness);
-          off.y = thickness * 0.43;
-          const col = needleDark.clone().lerp(needleLight, rnd() * 0.58 + 0.18 * tt),
-            endCol = col.clone().lerp(frost ? color('#e2eae1') : needleLight, frost ? 0.76 : 0.45);
-          // Pine needles have a curved back and a paler stomatal face. A
-          // tapered folded blade preserves both surfaces in grazing light.
-          const mid = base.clone().lerp(tx, 0.47);
-          mid.y += reach * 0.11;
-          const left0 = base.clone().addScaledVector(off, -0.38),
-            right0 = base.clone().addScaledVector(off, 0.38);
-          const left1 = mid.clone().sub(off),
-            right1 = mid.clone().add(off),
-            center1 = mid.clone();
-          center1.y += thickness * 0.67;
-          const nearTip = base.clone().lerp(tx, 0.81);
-          nearTip.y += reach * 0.045;
-          const left2 = nearTip.clone().addScaledVector(off, -0.53),
-            right2 = nearTip.clone().addScaledVector(off, 0.53);
-          nearTip.y += thickness * 0.37;
-          const rib = col.clone().lerp(needleLight, 0.23);
-          leaves.tri(left0, right0, center1, col, col, rib);
-          leaves.tri(left0, center1, left1, col, rib, col);
-          leaves.tri(center1, right0, right1, rib, col, col);
-          leaves.tri(left1, center1, left2, col, rib, col);
-          leaves.tri(left2, center1, nearTip, col, rib, endCol);
-          leaves.tri(center1, right1, nearTip, rib, col, endCol);
-          leaves.tri(nearTip, right1, right2, endCol, col, col);
-          leaves.tri(left2, nearTip, tx, col, endCol, endCol);
-          leaves.tri(nearTip, right2, tx, endCol, col, endCol);
-        }
+      const mid = start.clone().lerp(end, .49);
+      mid.y -= .055;
+      const twig = new T.QuadraticBezierCurve3(start, mid, end);
+      taper(bs, twig.getPoints(4), [.034, .027, .020, .013, .005], bark, rnd, 8);
+      for (let h = 0; h < shootsPerLateral; h++) {
+        const u = .16 + .83 * h / (shootsPerLateral - 1);
+        const fork = h % 2 ? 1 : -1;
+        const yaw = angle + sideSign * (.84 + fork * (.56 - .20 * u) + .33 * rnd());
+        const pitch = .16 + .36 * u + .30 * rnd();
+        pose.position.copy(twig.getPoint(u));
+        pose.rotation.set((rnd() - .5) * .82, -yaw, pitch, 'YZX');
+        const length = (.83 + rnd() * .48) * (.86 + .19 * Math.min(1.5, len));
+        pose.scale.set(length, .88 + .26 * rnd(), .93 + .31 * rnd());
+        pose.updateMatrix();
+        const i = k * shootsPerLateral + h;
+        foliage.setMatrixAt(i, pose.matrix);
+        foliage.setColorAt(i, shootTint.setScalar(.73 + .21 * u + .20 * rnd()));
       }
       if (snow) {
+        const snowRng = random(7109 + j * 97 + k);
         let cp = end.clone().lerp(mid, 0.34);
         cp.y += 0.13;
         pebble(
           powder,
           cp,
-          0.21 + rnd() * 0.1,
-          0.07 + rnd() * 0.05,
-          0.14 + rnd() * 0.13,
+          0.21 + snowRng() * 0.1,
+          0.07 + snowRng() * 0.05,
+          0.14 + snowRng() * 0.13,
           winter,
-          random(7109 + j * 97 + k),
+          snowRng,
         );
       }
     }
     bs.mesh(group);
-    leaves.mesh(group, { roughness: phase === 2 ? 0.39 : 0.79 });
+    foliage.castShadow = foliage.receiveShadow = true;
+    group.add(foliage);
     const cap = powder.mesh(group);
     if (cap) caps.push(cap);
     boughs.push({ group, angle, weight: len / 2.3 });

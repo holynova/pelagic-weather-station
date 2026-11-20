@@ -233,8 +233,7 @@ export function buildCourtyard(root, phase) {
     frost = patchwork(root, materials.snow),
     leavesGroup = new THREE.Group();
   root.add(leavesGroup);
-  const foliage = patchwork(leavesGroup, materials.leaf),
-    fallen = patchwork(root, materials.leaf);
+  const fallen = patchwork(root, materials.leaf);
   const wood = '#472e26',
     darkWood = '#322521',
     trim = '#694732',
@@ -654,12 +653,56 @@ export function buildCourtyard(root, phase) {
   tree.rod(a, b, 0.089, 0.074, bark, 'stone', 9);
   tree.rod(b, c, 0.075, 0.048, bark, 'stone', 9);
   const palette = [
-    ['#a1ab5c', '#99a259', '#abb56b', '#b4ae64'],
-    ['#669154', '#568252', '#729950', '#849c55'],
-    ['#b65d31', '#c47935', '#b3492a', '#d99b3e', '#a94932'],
+    ['#8fa14d', '#748e4c', '#a9b866', '#bdad67', '#91a859'],
+    ['#558041', '#47764a', '#749746', '#92a956', '#628948'],
+    ['#aa422b', '#c65e2b', '#c74427', '#dd9138', '#973b31'],
     [],
   ][phase];
   const particleCanopy = [];
+  const twigBatch = patchwork(leavesGroup, materials.solid);
+  const leafTransforms = [], leafTints = [];
+  const young = new THREE.Color(autumn ? '#e89a35' : rain ? '#b7be76' : '#9eb15f');
+  const pose = new THREE.Object3D();
+  const twigBase = new THREE.Color(winter ? '#87746a' : '#876348');
+  const twigTip = new THREE.Color(winter ? '#9b7972' : '#a67d57');
+  function twig(from, to, radius) {
+    const dir = to.clone().sub(from).normalize();
+    const across = dir.clone().cross(Y).normalize(), up = across.clone().cross(dir);
+    const baseRing = [], tipRing = [];
+    for (let i = 0; i < 4; i++) {
+      const angle = i * Math.PI / 2;
+      const offset = across.clone().multiplyScalar(radius * Math.cos(angle)).addScaledVector(up, radius * Math.sin(angle));
+      baseRing.push(twigBatch.vertex(from.clone().add(offset), twigBase, 0, 0));
+      tipRing.push(twigBatch.vertex(to.clone().addScaledVector(offset, 0.28), twigTip, 0, 1));
+    }
+    for (let i = 0; i < 4; i++) {
+      const next = (i + 1) % 4;
+      twigBatch.quad(baseRing[i], tipRing[i], tipRing[next], baseRing[next]);
+    }
+  }
+  // Maples carry opposite leaves along the current year's shoots. Each flush
+  // fans out from a woody fork; younger leaves at the tip are small and pale.
+  function flushShoot(start, tip, angle) {
+    twig(start, tip, 0.009);
+    if (winter) return;
+    const hue = new THREE.Color(palette[Math.floor(leafRng() * palette.length)]);
+    const pairs = autumn ? 3 : 4;
+    for (let node = 0; node < pairs; node++) {
+      const u = (node + 0.55) / pairs;
+      const at = start.clone().lerp(tip, u);
+      for (const sign of [-1, 1]) {
+        const yaw = angle + sign * (1.06 + (1 - u) * 0.66 + leafRng() * 0.37);
+        const pitch = (rain ? -0.27 : -0.09) - 0.32 * (1 - u) + (leafRng() - 0.5) * 0.5;
+        const size = (0.176 + leafRng() * 0.083) * (1.14 - 0.30 * u);
+        pose.position.copy(at);
+        pose.rotation.set((leafRng() - 0.5) * 0.67, -yaw, pitch, 'YZX');
+        pose.scale.set(size, size, size * (0.74 + 0.23 * leafRng()));
+        pose.updateMatrix();
+        leafTransforms.push(pose.matrix.clone());
+        leafTints.push(hue.clone().lerp(young, u*u * (0.22 + leafRng()*0.28)).multiplyScalar(0.83 + leafRng()*0.26));
+      }
+    }
+  }
   function branch(start, dir, length, r, depth) {
     const end = start.clone().addScaledVector(dir, length),
       mid = start.clone().lerp(end, 0.55);
@@ -680,24 +723,14 @@ export function buildCourtyard(root, phase) {
       );
     if (!depth) {
       particleCanopy.push(end.toArray());
-      if (!winter)
-        for (let j = 0; j < 6; j++) {
-          const angle = leafRng() * Math.PI * 2,
-            dist = 0.024 + leafRng() * 0.119,
-            anchor = end.clone().lerp(mid, leafRng() * 0.66);
-          anchor.x += Math.cos(angle) * dist;
-          anchor.z += Math.sin(angle) * dist;
-          anchor.y += (leafRng() - 0.5) * 0.1;
-          leafBlade(
-            foliage,
-            anchor,
-            Math.cos(angle),
-            Math.sin(angle),
-            0.27 - leafRng() * 0.84,
-            0.105 + leafRng() * 0.115,
-            new THREE.Color(palette[Math.floor(leafRng() * palette.length)]),
-          );
-        }
+      const azimuth = Math.atan2(dir.z, dir.x);
+      for (const sign of [-1, 1]) {
+        const root = sign > 0 ? mid : end;
+        const angle = azimuth + sign * (0.48 + branchRng() * 0.78);
+        const reach = 0.22 + 0.19 * branchRng();
+        const tip = root.clone().add(V(Math.cos(angle)*reach, 0.09 + branchRng()*0.16, Math.sin(angle)*reach));
+        flushShoot(root, tip, angle);
+      }
       return;
     }
     const branches = depth > 1 ? 3 : 2;
@@ -711,16 +744,30 @@ export function buildCourtyard(root, phase) {
     }
   }
   for (const [s, dx, dy, dz, l, r] of [
-    [a, 0.72, 0.52, 0.54, 0.85, 0.066],
+    [a, 0.72, 0.52, 0.54, 0.97, 0.07],
     [b, 0.51, 0.66, -0.7, 0.8, 0.058],
     [b, -0.71, 0.66, 0.23, 0.67, 0.056],
     [c, -0.66, 0.79, -0.54, 0.61, 0.05],
-    [c, 0.47, 0.86, 0.15, 0.8, 0.045],
+    [c, 0.47, 0.86, 0.15, 0.89, 0.049],
+    [c, -0.11, 1.0, -0.18, 0.81, 0.048],
+    [b, 0.88, 0.61, -0.04, 0.95, 0.061],
     [c, -0.18, 0.81, 0.66, 0.67, 0.046],
   ])
     branch(s, V(dx, dy, dz).normalize(), l, r, 3);
   tree.flush();
-  foliage.publish();
+  twigBatch.publish();
+  if (leafTransforms.length) {
+    const prototype = new THREE.Group(), blade = patchwork(prototype, materials.leaf);
+    leafBlade(blade, V(0, 0, 0), 1, 0, 0, 1, new THREE.Color('#ffffff'));
+    blade.publish();
+    const crown = new THREE.InstancedMesh(prototype.children[0].geometry, materials.leaf, leafTransforms.length);
+    for (let i = 0; i < leafTransforms.length; i++) {
+      crown.setMatrixAt(i, leafTransforms[i]);
+      crown.setColorAt(i, leafTints[i]);
+    }
+    crown.castShadow = crown.receiveShadow = true;
+    leavesGroup.add(crown);
+  }
   if (autumn) {
     for (let i = 0; i < 77; i++) {
       const a = rng() * Math.PI * 2,

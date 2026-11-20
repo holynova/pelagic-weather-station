@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { makeSeasonalParticles } from './seasonal-particles.js';
+import { dioramaSurround } from '../diorama-surround.js';
 import { tideSunDirections } from './catalog.js';
 
 function release(group) {
@@ -82,27 +83,9 @@ export function stage(host, id) {
   layer(10, 0.07, -1.135, '#665c46');
   layer(9.97, 0.17, -1.255, '#282c2b');
   layer(9.88, 0.06, -1.37, '#171e20');
-  const shade = document.createElement('canvas');
-  shade.width = shade.height = 128;
-  const ctx = shade.getContext('2d'),
-    grad = ctx.createRadialGradient(64, 64, 14, 64, 64, 63);
-  grad.addColorStop(0, 'rgba(2,9,12,.56)');
-  grad.addColorStop(0.5, 'rgba(2,9,12,.39)');
-  grad.addColorStop(1, 'rgba(2,9,12,0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 128, 128);
-  const floor = new T.Mesh(
-    new T.PlaneGeometry(18, 18),
-    new T.MeshBasicMaterial({
-      map: new T.CanvasTexture(shade),
-      transparent: true,
-      depthWrite: false,
-      toneMapped: false,
-    }),
-  );
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.y = -1.6;
-  scene.add(floor);
+  const lightFloor = dioramaSurround(scene, { width: 10, floorY: -1.405 });
+  const skyColor = new T.Color();
+  const groundColor = new T.Color();
   let group,
     asset,
     weather,
@@ -216,9 +199,13 @@ export function stage(host, id) {
       sun.position.set(...dir);
       sun.color.set(state[4]);
       sun.intensity = dim ? 1.4 : overcast ? 1.35 : 2.65;
-      hemi.color.set(dim ? '#a3b9d3' : '#e5eff7');
+      hemi.color.set(dim ? '#a3b9d3' : '#e5eff7').lerp(skyColor.set(state[4]), overcast ? 0.07 : 0.20);
       hemi.groundColor.set(dim ? '#464d63' : shore ? '#697b79' : '#9b8b75');
+      hemi.groundColor.lerp(groundColor.set(state[3]), 0.26);
       hemi.intensity = dim ? 0.65 : 1.51;
+      rim.color.set(dim ? '#a8c7ed' : '#c4dce4').lerp(skyColor, dim ? 0.05 : 0.31);
+      rim.intensity = dim ? 0.4 : overcast ? 0.49 : 0.74;
+      lightFloor(groundColor, skyColor, sun.position, dim ? 0.26 : overcast ? 0.39 : 0.85);
       age = 0;
       shadowTime = -Infinity;
       if (detail) setView(true, false);

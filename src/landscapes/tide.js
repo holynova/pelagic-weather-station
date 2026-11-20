@@ -124,7 +124,7 @@ function submergedContinuation(terrain, sampleColor) {
 function random(seed) {
   return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) | 0) >>> 0) / 4294967296;
 }
-function specimens(root, waterLevel) {
+function specimens(root, level, clock) {
   const rand = random(81523),
     info = [],
     matrix = new THREE.Object3D();
@@ -204,54 +204,77 @@ function specimens(root, waterLevel) {
     barnacles.setColorAt(i, v.color);
   });
   root.add(barnacles);
-  const p = [],
-    c = [],
-    idx = [];
+  const p = [], c = [], idx = [], flex = [];
+  const olive = new THREE.Color('#58562c'), amber = new THREE.Color('#998449');
+  const tip = new THREE.Color('#b59e54');
+  function ribbon(x, z, angle, length, width, start, span, rows, phase, tone, fork) {
+    const base = p.length / 3;
+    const dx = Math.cos(angle), dz = Math.sin(angle);
+    const curve = 0.16 * Math.sin(phase);
+    for (let r = 0; r <= rows; r++) {
+      const t = r / rows, maturity = start + t * span;
+      const bend = length * curve * t * t;
+      const xx = x + dx * length * t - dz * bend, zz = z + dz * length * t + dx * bend;
+      const ridge = Math.sin(Math.PI * maturity);
+      const y = bench(xx, zz) + .012 + .027 * ridge;
+      const taper = fork ? 1 - .82 * t ** 2 : .13 + .87 * Math.sin(maturity * Math.PI);
+      const hw = width * taper * (1 + .095 * Math.sin(15 * t + phase));
+      const twist = .28 * Math.sin(7 * t + phase);
+      const pool = poolLevel(xx, zz);
+      const clr = tone.clone().lerp(tip, .26 * maturity);
+      for (let side = -1; side <= 1; side++) {
+        const rib = side === 0;
+        p.push(xx - side * dz * hw, y + hw * (rib ? .34 : side * twist), zz + side * dx * hw);
+        const shine = (.73 + .24 * maturity) * (rib ? 1.16 : 1);
+        c.push(clr.r * shine, clr.g * shine, clr.b * shine);
+        flex.push(maturity * maturity, pool);
+      }
+      if (r) {
+        const k = base + r * 3;
+        idx.push(k - 3, k, k - 2, k, k + 1, k - 2, k - 2, k + 1, k - 1, k + 1, k + 2, k - 1);
+      }
+    }
+    return [x + (dx - dz * curve) * length, z + (dz + dx * curve) * length];
+  }
   for (let k = 0; k < 700; k++) {
-    const x = rand() * 9.65 - 4.825,
-      z = rand() * 9.65 - 4.825,
-      y = bench(x, z);
-    if (y < -0.13 || y > 0.38 || noise(x * 1.7, z * 1.7) < 0.15) continue;
-    const stems = 4 + Math.floor(rand() * 4);
+    const x = (rand() - .5) * 8.96, z = (rand() - .5) * 8.96, y = bench(x, z);
+    if (y < -.13 || y > .38 || noise(x * 1.7, z * 1.7) < .15) continue;
+    const age = .75 + rand() * .44, fan = rand() * 2 * Math.PI;
+    const stems = 7 + Math.floor(rand() * 6);
     for (let j = 0; j < stems; j++) {
-      const a = rand() * 6.28,
-        len = 0.115 + rand() * 0.26,
-        wide = 0.016 + rand() * 0.018,
-        b = p.length / 3;
-      const col = new THREE.Color().setHSL(0.19 + rand() * 0.045, 0.34, 0.12 + rand() * 0.11);
-      for (let l = 0; l <= 17; l++) {
-        const u = l / 17,
-          expanded = Math.sin(Math.PI * u);
-        const hw = (0.035 + 0.965 * expanded) * wide * (1 + 0.13 * Math.sin(u * 20 + a));
-        const xx = x + len * u * Math.cos(a) + Math.sin(u * 5) * 0.03,
-          zz = z + len * u * Math.sin(a);
-        const yy = bench(xx, zz) + 0.014 + Math.sin(u * 2.8) * 0.045 + (y < waterLevel ? 0.075 * u : 0);
-        const turn = 0.3 * Math.sin(u * 6 + a) + 0.4 * u;
-        for (let cross = 0; cross < 3; cross++) {
-          const side = cross - 1,
-            ridge = cross === 1 ? 0.014 * expanded : 0;
-          p.push(xx + side * hw * Math.sin(a), yy + ridge + side * hw * turn, zz - side * hw * Math.cos(a));
-          const light = cross === 1 ? 1.2 : 0.88 + cross * 0.07;
-          c.push(col.r * light, col.g * light, col.b * light);
-        }
-        if (l) {
-          const k = b + l * 3;
-          idx.push(k - 3, k - 2, k, k, k - 2, k + 1, k - 2, k - 1, k + 1, k + 1, k - 1, k + 2);
-        }
+      const a = fan + j * 2.4 + (rand() - .5) * .55;
+      const len = (.16 + .24 * rand()) * age;
+      const wide = (.019 + .014 * rand()) * age;
+      const tone = olive.clone().lerp(amber, rand() * .73);
+      const forked = j % 3 !== 0, end = forked ? .6 : 1;
+      const [xx, zz] = ribbon(x, z, a, len * end, wide, 0, end, forked ? 8 : 14, a, tone, false);
+      if (forked) {
+        const forkAngle = .31 + .31 * rand();
+        for (const sign of [-1, 1])
+          ribbon(xx, zz, a + sign * forkAngle, len * (.36 + rand() * .14), wide * .61, end, 1 - end, 6, a, tone, true);
       }
     }
   }
   const fronds = new THREE.BufferGeometry();
   fronds.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
   fronds.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+  fronds.setAttribute('wetFlex', new THREE.Float32BufferAttribute(flex, 2));
   fronds.setIndex(idx);
   fronds.computeVertexNormals();
-  root.add(
-    new THREE.Mesh(
-      fronds,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.39, side: THREE.DoubleSide }),
-    ),
-  );
+  const wrack = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .39, side: THREE.DoubleSide });
+  wrack.onBeforeCompile = (s) => {
+    s.uniforms.waterMark = level;
+    s.uniforms.currentTime = clock;
+    s.vertexShader = 'attribute vec2 wetFlex; uniform float waterMark,currentTime;\n' +
+      s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float waterAbove = max(waterMark,wetFlex.y) - position.y;
+        float freeTip = wetFlex.x * smoothstep(.005,.17,waterAbove);
+        float sway = sin(currentTime*1.44 + dot(position.xz,vec2(2.7,.9)));
+        transformed += freeTip * vec3(.021*sway,.112+.012*sway,.012*sway);`);
+  };
+  const seaweed = new THREE.Mesh(fronds, wrack);
+  seaweed.receiveShadow = true;
+  root.add(seaweed);
 }
 function cobbles(root) {
   const rand = random(1813);
@@ -426,7 +449,7 @@ export function buildTide(root, phase, { fromLevel } = {}) {
   // Both end rows start on the bed; their shader lifts the upper row at runtime.
   edge.frustumCulled = false;
   tidalSpindrift(root, phase, clock, level, bed, N, retained);
-  specimens(root, target);
+  specimens(root, level, clock);
   cobbles(root);
   return {
     focus: [-1.17, 0.27, -0.54],

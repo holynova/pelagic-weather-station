@@ -84,15 +84,15 @@ const seasons = [
 ];
 
 function crown(data, x, y, z, radius, height, tint, seed, pale) {
-  const segments = 7;
+  const segments = 9;
   const rings = [[0.04, 0.38], [0.30, 0.91], [0.61, 1], [0.84, 0.67]];
   let prev;
   for (const [h, width] of rings) {
     const row = [];
     for (let k = 0; k < segments; k++) {
       const a = k * 2 * Math.PI / segments + seed + h * 0.35;
-      const r = radius * width * (1 + 0.12 * Math.sin(3 * a + h * 4 + seed));
-      row.push(vertex(data, x + r * Math.cos(a), y + height * h + 0.12 * r * Math.cos(a * 2.7), z + r * Math.sin(a),
+      const r = radius * width * (1 + 0.14 * Math.sin(3 * a + h * 4 + seed) + 0.075 * Math.cos(5 * a + seed));
+      row.push(vertex(data, x + r * Math.cos(a), y + height * h + 0.19 * r * Math.cos(a * 3 + seed), z + r * Math.sin(a),
         tint, 0.66 + 0.30 * h + 0.12 * pale + 0.06 * Math.cos(a - seed)));
     }
     if (prev) for (let k = 0; k < segments; k++) {
@@ -151,16 +151,27 @@ export function buildTerraceMountains(root, phase) {
     const toe = mountainFoot(x), z = lerp(toe, -5, q);
     const fine = noise(11.4 * x + 8.1, z * 14.1);
     const canopy = noise(x * 1.52, z * 1.96) + 0.17 * fine - q * 0.23;
-    if (canopy < 0.58 + 0.09 * rand()) continue;
+    if (canopy < 0.56 + 0.09 * rand()) continue;
     const slope = Math.abs(elevation(x, q + 0.012) - elevation(x, q - 0.012)) / (0.024 * (5 + toe));
     if (slope > 2.9) continue;
-    const size = (0.052 + 0.064 * rand()) * (1 - 0.48 * q);
-    const h = size * (0.92 + 0.35 * rand());
+    const size = (0.06 + 0.067 * rand()) * (1 - 0.48 * q);
+    const h = size * (1.20 + 0.40 * rand());
     const y = elevation(x, q) - size * (0.39 + 0.20 * slope);
     const accent = noise(0.93 * x, z * 1.76) * 0.72 + 0.28 * rand();
     tint.copy(leaf).lerp(leafLight, phase === 2 ? accent * accent : accent * 0.67);
     tint.lerp(aerial, q * q * 0.45);
-    crown(wood, x, y, z, size, h, tint, rand() * 6.28, accent);
+    const angle = rand() * 2 * Math.PI;
+    crown(wood, x, y, z, size, h, tint, angle, accent);
+    // Satellite sprays break up the normally rounded crown without covering
+    // the exposed upper crags. They sit higher on sheltered lower slopes.
+    if (q < .49 && slope < 1.95 && canopy > .66) {
+      for (const side of [-1, 1]) {
+        const az = angle + side * 1.12;
+        const r = size * (.41 + .22 * rand());
+        crown(wood, x + .64 * size * Math.cos(az), y + h * (.35 + .12 * rand()),
+          z + .64 * size * Math.sin(az), r, h * (.52 + .18 * rand()), tint, az, accent);
+      }
+    }
   }
   addSurface(root, wood, standard({ side: DoubleSide }));
   return edges;
