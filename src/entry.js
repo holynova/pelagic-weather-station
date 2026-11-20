@@ -4,8 +4,13 @@ import { atlas } from './landscapes/catalog.js';
 
 const choice = new URLSearchParams(location.search).get('scene');
 const id = Object.hasOwn(atlas, choice) ? choice : 'ocean';
+const collection = atlas[id]?.collection ?? 'nature';
+const collectionLink = document.querySelector('#collection-nav [data-collection="' + collection + '"]');
+collectionLink.setAttribute('aria-current', 'true');
+collectionLink.href = id === 'ocean' ? location.pathname : '?scene=' + id;
 const nav = document.querySelector('#atlas-nav');
 for (const [key, title] of [['ocean', '远海渔船'], ...Object.entries(atlas).map(([k, v]) => [k, v.title])]) {
+  if ((atlas[key]?.collection ?? 'nature') !== collection) continue;
   const link = document.createElement('a');
   link.href = key === 'ocean' ? location.pathname : '?scene=' + key;
   link.textContent = title;
@@ -30,5 +35,5 @@ else {
 }
 requestAnimationFrame(() => {
   const current = nav.querySelector('[aria-current]');
-  nav.scrollLeft = current.offsetLeft - nav.offsetLeft - (nav.clientWidth - current.offsetWidth) / 2;
+  nav.scrollLeft = current.offsetLeft - (nav.clientWidth - current.offsetWidth) / 2;
 });

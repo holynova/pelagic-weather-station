@@ -9,6 +9,9 @@ const builders = {
   court: () => import('./courtyard.js').then((m) => m.buildCourtyard),
   tide: () => import('./tide.js').then((m) => m.buildTide),
   rice: () => import('./terraces.js').then((m) => m.buildTerraces),
+  isles: () => import('./sky-isles.js').then((m) => m.buildIsles),
+  grove: () => import('./moon-grove.js').then((m) => m.buildGrove),
+  orrery: () => import('./star-orrery.js').then((m) => m.buildOrrery),
   dunes: () => import('./dunes.js').then((m) => m.buildDunes),
 };
 const $ = (s) => document.querySelector(s);

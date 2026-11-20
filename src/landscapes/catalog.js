@@ -78,4 +78,31 @@ export const atlas = {
       ['夜风', 'NIGHT WIND', '月色收窄了高光，背风坡的滑沙纹路在侧光中浮现。', '#394859', '#b9d5ff'],
     ],
   },
+  isles: {
+    collection: 'fantasy', title: '云上悬岛', en: 'THE DRIFTING ISLES', cycle: '云海一日', cycleEn: 'ABOVE THE CLOUDS',
+    phases: [
+      ['破晓', 'DAYBREAK', '晨光从岛侧照进来。沿着瀑布往下看，水流在触到云海前就散成飞雾。', '#536976', '#ffe5c2'],
+      ['云涌', 'CLOUDBURST', '云层涌过悬崖下方，垂根和瀑布在云隙里时隐时现。', '#485c72', '#cee6ff'],
+      ['金瀑', 'GOLDEN FALLS', '斜阳染亮水帘的边缘，岩层和垂根则沉入背光处。', '#785958', '#ffbb78'],
+      ['星渡', 'STAR CROSSING', '岛屿在夜云中缓缓浮动，循着星迹看它穿过云海。', '#373958', '#becaff'],
+    ],
+  },
+  grove: {
+    collection: 'fantasy', title: '月孢幽林', en: 'MOONSPORE GROVE', cycle: '菌林夜语', cycleEn: 'FOREST AFTER DARK',
+    phases: [
+      ['微光', 'FIRST GLOW', '贴近苔床，抬头看菌盖边缘，细密的菌褶透出第一层冷光。', '#334c53', '#cae8eb'],
+      ['孢雨', 'SPOREFALL', '孢子在高低错落的菌盖之间浮动，像一场缓慢的雨。', '#4e4869', '#d7c7ff'],
+      ['共鸣', 'RESONANCE', '顺着地上的菌丝追一束光，看它从一簇蘑菇传向另一簇。', '#31585b', '#b3f5e5'],
+      ['月眠', 'MOONSLUMBER', '夜色深了，亮起的菌褶在蕨叶和苔藓之间留下微光。', '#333c58', '#b9d5ff'],
+    ],
+  },
+  orrery: {
+    collection: 'fantasy', title: '星轨仪庭', en: 'THE ASTRAL ORRERY', cycle: '星仪运转', cycleEn: 'CELESTIAL MECHANICS',
+    phases: [
+      ['初校', 'CALIBRATION', '黄铜环托起一枚星核，细看仪环边缘密排的刻度。', '#59544e', '#ffe2b4'],
+      ['巡星', 'PLANETARY TRANSIT', '小行星沿各自的轨道巡行，向侧面转动视角，可以看清仪环之间的距离。', '#405163', '#c8e6ff'],
+      ['日蚀', 'ECLIPSE', '暗星移到光核前，亮边从黄铜环之间露出。', '#503e50', '#f8b58a'],
+      ['归位', 'HOMECOMING', '环体收回倾角，细小的星屑围着仪心缓缓移动。', '#414851', '#e9d7af'],
+    ],
+  },
 };

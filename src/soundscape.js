@@ -5,6 +5,24 @@ const mix = (airHz, airGain, detailHz, detailGain, ...cues) =>
   ({ airHz, airGain, detailHz, detailGain, cues });
 
 const profiles = {
+  isles: [
+    mix(540, .20, 1750, .10, cue('cloudfall', 3.1, 5.2), cue('songbird', 7.5, 16)),
+    mix(810, .34, 2350, .16, cue('cloudfall', 2.5, 4.3), cue('skywind', 4.7, 9)),
+    mix(490, .15, 1540, .09, cue('cloudfall', 3.8, 6), cue('skywind', 6, 13)),
+    mix(320, .16, 1080, .06, cue('startrail', 4.1, 9), cue('cloudfall', 7, 12)),
+  ],
+  grove: [
+    mix(390, .13, 1080, .05, cue('dew', 2.4, 5.1), cue('cricket', 6.2, 11)),
+    mix(620, .16, 1870, .11, cue('spores', 1.5, 3.5), cue('dew', 3.4, 7.2)),
+    mix(350, .15, 1160, .08, cue('mycelium', 3.6, 6.8), cue('spores', 2.5, 5)),
+    mix(260, .11, 810, .04, cue('dew', 5.6, 11), cue('mycelium', 8.2, 15)),
+  ],
+  orrery: [
+    mix(400, .14, 1340, .05, cue('escapement', 1.4, 2.7), cue('brass', 5.5, 10)),
+    mix(510, .17, 1810, .07, cue('escapement', .85, 1.65), cue('startrail', 5.1, 9)),
+    mix(215, .19, 790, .045, cue('eclipse', 4.9, 7.8), cue('escapement', 3, 6.2)),
+    mix(325, .12, 1130, .045, cue('brass', 5, 9.5), cue('escapement', 3.2, 6)),
+  ],
   ocean: [
     mix(400, .22, 1750, .10, cue('lap', 2.2, 4.5), cue('rigging', 6, 14)),
     mix(960, .40, 2400, .30, cue('breaker', 2.2, 3.9), cue('rain', .8, 1.9)),
@@ -163,6 +181,50 @@ export function createSoundscape(ctx, sceneId, destination = ctx.destination) {
       }
     }
     switch (name) {
+      case 'cloudfall':
+        breath(at, 2.9 * d, .6, 1510, 750, .55, .34, p);
+        breath(at + .29, 2.4 * d, .49, 3100, 1500, .7, .15, p * .72);
+        break;
+      case 'skywind':
+        breath(at, 3.2 * d, .86, 520, 840, 2.9, .30, p);
+        break;
+      case 'startrail': {
+        const hz = between(780, 1100);
+        call(at, 1.6, .16, [hz, hz * .96], .014, p);
+        call(at + .17, 1.25, .17, [hz * 1.5, hz * 1.47], .008, -p);
+        break;
+      }
+      case 'dew':
+        drops(1, 1320, false);
+        call(at + .08, .67, .012, [760 * d, 740 * d], .010, -p * .55);
+        break;
+      case 'spores':
+        spray(7, .13, 2310, .105);
+        breath(at + .20, 1.35, .42, 1430, 770, 1.4, .17, p);
+        break;
+      case 'mycelium':
+        for (let i = 0; i < 3; i++) {
+          const hz = 164.81 * [1, 1.5, 2][i];
+          call(at + i * .28, 1.75 - i * .18, .26, [hz * .985, hz], .023 - i * .005, p * (i - 1));
+        }
+        break;
+      case 'escapement':
+        for (let i = 0; i < 2; i++) {
+          const t = at + i * .21, hz = i ? 650 : 805;
+          breath(t, .058, .002, 2480, 1170, 1.4, .30, p);
+          call(t, .15, .002, [hz, hz * .996], .015, p, 'triangle');
+        }
+        break;
+      case 'brass':
+        for (const [ratio, length, gain] of [[1, 1.8, .020], [2.42, .78, .008], [3.85, .32, .004]]) {
+          const hz = 330 * d * ratio;
+          call(at, length, .008, [hz, hz * .997], gain, p);
+        }
+        break;
+      case 'eclipse':
+        call(at, 3.6, .88, [77, 73.4, 78], .030, p, 'triangle');
+        breath(at + .38, 2.7, .72, 370, 190, 2.3, .26, -p);
+        break;
       case 'breaker':
       case 'wash':
       case 'lap': {
