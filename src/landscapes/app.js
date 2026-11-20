@@ -1,5 +1,6 @@
 import { atlas } from './catalog.js';
 import { stage } from './stage.js';
+import { ambientControl } from '../ambient-control.js';
 import { icon } from '../icons.js';
 
 const builders = {
@@ -25,7 +26,7 @@ export async function start(id) {
   $('.deck-head h2').innerHTML =
     '<span data-icon="sliders"></span>' + info.cycle + ' <small>' + info.cycleEn + '</small>';
   $('.weather-deck').setAttribute('aria-label', info.cycle);
-  $('#audio').hidden = true;
+  const ambience = ambientControl(id);
   document.querySelectorAll('[data-icon]').forEach((el) => (el.innerHTML = icon(el.dataset.icon)));
   const full = $('#fullscreen');
   full.hidden = !document.fullscreenEnabled;
@@ -64,6 +65,7 @@ export async function start(id) {
     const state = info.phases[i];
     scene.change(build, i, state);
     current = i;
+    ambience.setPhase(i);
     $('#weather-title').textContent = state[0];
     $('#weather-en').textContent = state[1];
     note.textContent = state[2];

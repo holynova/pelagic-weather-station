@@ -68,55 +68,6 @@ function twistedWood(batch, points, radii, bark, rnd, sides = 13) {
     }
   }
 }
-function weatherVeil(root, phase, rnd) {
-  if (phase < 2) return () => {};
-  const rain = phase === 2,
-    n = rain ? 380 : 245,
-    p = new Float32Array(n * (rain ? 6 : 3)),
-    data = [];
-  for (let i = 0; i < n; i++)
-    data.push([rnd() * 9.8 - 4.9, rnd() * 6.0, rnd() * 9.8 - 4.9, 0.78 + rnd() * 0.43, rnd() * 6.28]);
-  const geo = new T.BufferGeometry(),
-    attr = new T.BufferAttribute(p, 3);
-  geo.setAttribute('position', attr);
-  const mat = rain
-    ? new T.LineBasicMaterial({ color: '#b0d0d2', transparent: true, opacity: 0.46, depthWrite: false })
-    : new T.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        uniforms: { scale: { value: 2.8 } },
-        vertexShader:
-          'uniform float scale;void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_PointSize=scale;}',
-        fragmentShader:
-          'void main(){float d=length(gl_PointCoord-.5);gl_FragColor=vec4(.88,.95,.95,(1.-smoothstep(.15,.5,d))*.86);}',
-      });
-  const object = rain ? new T.LineSegments(geo, mat) : new T.Points(geo, mat);
-  object.frustumCulled = false;
-  root.add(object);
-  return (t) => {
-    for (let i = 0; i < n; i++) {
-      const [x, y, z, s, seed] = data[i],
-        fall = (t * (rain ? 3.8 : 0.56) * s + 6 - y) % 6,
-        xx = x + (rain ? 0.14 * fall : 0.35 * Math.sin(seed + t * 0.48) + 0.07 * fall),
-        yy = 5.52 - fall,
-        zz = z + (rain ? 0 : 0.16 * Math.cos(t * 0.45 + seed));
-      let j = i * (rain ? 6 : 3);
-      p[j] = xx;
-      p[j + 1] = yy;
-      p[j + 2] = zz;
-      if (rain) {
-        p[j + 3] = xx + 0.026;
-        p[j + 4] = yy - 0.17 * s;
-        p[j + 5] = zz + 0.011;
-      }
-      if (yy < ridge(xx, zz) || Math.abs(xx) > 4.97 || Math.abs(zz) > 4.97) {
-        p[j + 1] = -1.14;
-        if (rain) p[j + 4] = -1.14;
-      }
-    }
-    attr.needsUpdate = true;
-  };
-}
 export function buildPine(root, phase) {
   const rnd = random(50116),
     stone = color('#6b7272'),
@@ -243,6 +194,7 @@ export function buildPine(root, phase) {
     6,
   );
   trunk.mesh(tree);
+  const particleCanopy = [];
   const boughs = [],
     caps = [],
     needleDark = color(['#30594b', '#46655d', '#264e44', '#3b5a4f'][phase]),
@@ -293,6 +245,7 @@ export function buildPine(root, phase) {
         w = (0.25 + 0.27 * Math.sin(t * 3)) * Math.min(len, 1.55) * sg;
       let start = point(t, 0.06 * Math.sin(t * 3.14), rise * t * t - 0.075),
         end = point(t + 0.2 + rnd() * 0.07, w, rise * t * t + 0.17 + rnd() * 0.14);
+      particleCanopy.push(end.clone().add(group.position).add(tree.position).toArray());
       let mid = start.clone().lerp(end, 0.49);
       mid.y -= 0.04;
       taper(bs, sample([start, mid, end], 4), [0.034, 0.027, 0.02, 0.013, 0.007], bark, rnd, 10);
@@ -367,12 +320,12 @@ export function buildPine(root, phase) {
     if (cap) caps.push(cap);
     boughs.push({ group, angle, weight: len / 2.3 });
   }
-  const veil = weatherVeil(root, phase, rnd),
-    shedding = 1;
+  const shedding = 1;
   return {
     focus: [0.12, 1.66, -0.24],
+    particleCanopy,
+    groundAt: ridge,
     update(t) {
-      veil(t);
       const cycle = (t + 3) % 14,
         drop = clamp(cycle / 1.02),
         rebound = snow && cycle < 2.3 ? Math.sin(cycle * 13) * Math.exp(-cycle * 2.5) * 0.1 : 0;

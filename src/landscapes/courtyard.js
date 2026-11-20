@@ -659,6 +659,7 @@ export function buildCourtyard(root, phase) {
     ['#b65d31', '#c47935', '#b3492a', '#d99b3e', '#a94932'],
     [],
   ][phase];
+  const particleCanopy = [];
   function branch(start, dir, length, r, depth) {
     const end = start.clone().addScaledVector(dir, length),
       mid = start.clone().lerp(end, 0.55);
@@ -678,6 +679,7 @@ export function buildCourtyard(root, phase) {
         6,
       );
     if (!depth) {
+      particleCanopy.push(end.toArray());
       if (!winter)
         for (let j = 0; j < 6; j++) {
           const angle = leafRng() * Math.PI * 2,
@@ -863,6 +865,7 @@ export function buildCourtyard(root, phase) {
     }
   return {
     focus: [0.3, 1.18, -0.96],
+    particleCanopy,
     update(t) {
       leavesGroup.rotation.z = Math.sin(t * 0.81) * 0.0033;
       leavesGroup.position.x = 2 * Math.sin(t * 0.81) * 0.0016;

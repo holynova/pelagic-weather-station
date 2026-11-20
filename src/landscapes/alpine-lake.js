@@ -218,6 +218,7 @@ export function buildLake(root, phase) {
   };
   const mountains = terrain(root, relief, tint, rock, 300);
   addRockGrain(mountains);
+  const particleCanopy = [];
   const forest = triangles(),
     talus = triangles();
   // Seed groves first, then thin their outer edge into shoreline and high-elevation saplings.
@@ -245,6 +246,7 @@ export function buildLake(root, phase) {
         continue;
       if (talusField(x, z) > 0.78 && rnd() < 0.86) continue;
       const h = (0.2 + rnd() * 0.27 + 0.095 * (1 - r / spread)) * (1 - 0.21 * y);
+      if (k % 3 === 0) particleCanopy.push([x, y + h * 0.83, z]);
       tree(
         forest,
         x,
@@ -403,6 +405,8 @@ export function buildLake(root, phase) {
   }
   return {
     focus: [0, 0.8, -0.4],
+    particleCanopy,
+    groundAt: (x, z) => Math.max(waterY, relief(x, z)),
     update(t) {
       setWater(t);
       for (const f of floes) {

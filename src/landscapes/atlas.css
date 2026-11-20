@@ -149,3 +149,22 @@ header {
 .loading-landscape :is(.readout, .view-selector, .deck-head) {
   visibility: hidden;
 }
+
+#audio {
+  display: inline-flex;
+  width: auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-inline: 10px;
+}
+#audio[hidden] { display: none; }
+#audio[aria-pressed="true"] {
+  color: var(--amber);
+  border-color: #9b8055;
+  background: #302f27;
+}
+.sound-label { font-size: 13px; white-space: nowrap; }
+@media (max-width: 370px) {
+  #audio .sound-label { display: none; }
+}

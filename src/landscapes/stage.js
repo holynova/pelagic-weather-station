@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { makeSeasonalParticles } from './seasonal-particles.js';
 import { tideSunDirections } from './catalog.js';
 
 function release(group) {
@@ -18,56 +19,6 @@ function release(group) {
   textures.forEach((t) => t.dispose());
   geometries.forEach((g) => g.dispose());
   group.removeFromParent();
-}
-
-function eavesWeather(root, snow) {
-  const n = snow ? 200 : 430,
-    stride = snow ? 3 : 6,
-    pos = new Float32Array(n * stride),
-    seeds = [];
-  for (let i = 0; i < n; i++)
-    seeds.push([
-      Math.random() * 9.6 - 4.8,
-      Math.random() * 9.6 - 4.8,
-      Math.random() * 9,
-      0.8 + Math.random() * 0.44,
-    ]);
-  const g = new T.BufferGeometry(),
-    attr = new T.BufferAttribute(pos, 3).setUsage(T.DynamicDrawUsage);
-  g.setAttribute('position', attr);
-  const fx = snow
-    ? new T.Points(
-        g,
-        new T.PointsMaterial({
-          color: 0xf1f6f3,
-          size: 0.035,
-          transparent: true,
-          opacity: 0.75,
-          depthWrite: false,
-        }),
-      )
-    : new T.LineSegments(
-        g,
-        new T.LineBasicMaterial({ color: 0xb4d3d5, transparent: true, opacity: 0.35, depthWrite: false }),
-      );
-  fx.frustumCulled = false;
-  root.add(fx);
-  return (t) => {
-    for (let i = 0; i < n; i++) {
-      const [x, z, offset, s] = seeds[i],
-        y = 5.5 - ((t * (snow ? 0.55 : 4.7) * s + offset) % 5.47),
-        k = i * stride;
-      pos[k] = x + (snow ? 0.12 * Math.sin(t * 0.6 + i) : 0.05) * (5.5 - y);
-      pos[k + 1] = y;
-      pos[k + 2] = z;
-      if (!snow) {
-        pos[k + 3] = pos[k] - 0.023;
-        pos[k + 4] = y + 0.19 * s;
-        pos[k + 5] = z;
-      }
-    }
-    attr.needsUpdate = true;
-  };
 }
 
 // Offsets are in model space. Both wide views look inland from the open foreground.
@@ -200,8 +151,7 @@ export function stage(host, id) {
     const dt = last ? Math.min((now - last) / 1000, 0.09) : 0;
     last = now;
     age += dt;
-    asset?.update?.(age, dt);
-    weather?.(age);
+    asset?.update?.(age, dt, cam, renderer);
     if (goal) {
       const v = 1 - Math.exp(-dt * 8.3);
       offset.subVectors(cam.position, orbit.target);
@@ -227,6 +177,7 @@ export function stage(host, id) {
       ) goal = null;
     }
     orbit.update();
+    weather?.(age, dt, cam, renderer);
     needle.setAttribute('transform', 'rotate(' + (-orbit.getAzimuthalAngle() * 180) / Math.PI + ' 32 32)');
     // The light and its orthographic shadow projection stay fixed during orbit.
     // Static relief reuses its depth map; foliage and floes refresh as they move.
@@ -254,7 +205,9 @@ export function stage(host, id) {
       group = next;
       asset = nextAsset;
       scene.add(group);
-      weather = id === 'court' && (i === 0 || i === 3) ? eavesWeather(group, i === 3) : null;
+      weather = ['lake', 'pine', 'court', 'rice'].includes(id)
+        ? makeSeasonalParticles(group, id, i, asset)
+        : null;
       const day = id === 'dunes',
         dim = day && i === 3,
         overcast = (id === 'pine' && i === 2) || (id === 'court' && i === 0);
@@ -269,7 +222,7 @@ export function stage(host, id) {
       age = 0;
       shadowTime = -Infinity;
       if (detail) setView(true, false);
-      asset.update?.(0, 0);
+      asset.update?.(0, 0, cam, renderer);
     },
     setView,
   };

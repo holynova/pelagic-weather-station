@@ -2,6 +2,7 @@ import './style.css';
 import {weatherSky} from './sky.js';
 import {startWorld} from './world.js';
 import {icon} from './icons.js';
+import {ambientControl} from './ambient-control.js';
 document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon));
 const states=[
 {name:'风平浪静',en:'CALM SEAS',wind:3,wave:'0.3',temp:18,amp:.105,rain:0,deep:'#245c66',lit:'#8bc7bb',sun:'#ffead1',sky:'#d7edee',field:'#385356'},
@@ -21,14 +22,17 @@ c.beginPath();c.moveTo(0,horizon);for(let x=0;x<=200;x+=3)c.lineTo(x,horizon-3-5
 const water=c.createLinearGradient(0,horizon,0,144);water.addColorStop(0,cols[2]);water.addColorStop(1,cols[3]);c.fillStyle=water;c.fillRect(0,horizon,200,60);
 for(let i=0;i<380;i++){const x=rand()*200,y=horizon+rand()*58;c.strokeStyle=(Math.abs(x-129)<(y-75)*.52&&id===2)?'rgba(255,207,133,.68)':'rgba(197,230,220,.26)';c.lineWidth=(y-horizon)/55+.45;c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(x+rand()*6,y-(id===1?rand()*4:1),x+3+rand()*13,y);c.stroke()}
 canvas.className='thumb';canvas.ariaHidden='true';return canvas}
-let index=1,world,auto=false,timer=0;let context=null,filter=null,gain=null,sounding=false;
+let index=1,world,auto=false,timer=0;
+const ambience=ambientControl('ocean',index);
 const cards=states.map((w,i)=>{const b=document.createElement('button');b.className='card';b.innerHTML='<span><strong>'+w.name+'</strong><small>'+w.en+'</small></span>';b.prepend(thumbnail(i));b.onclick=()=>{select(i);schedule()};$('#cards').append(b);return b});
 const setSky=weatherSky();
-function select(i){index=i;const w=states[i];setSky(w.en);for(const [q,v] of [['#weather-title',w.name],['#weather-en',w.en],['#wind',w.wind],['#wave',w.wave],['#temp',w.temp]])$(q).textContent=v;document.documentElement.style.setProperty('--field',w.field);cards.forEach((b,n)=>{b.classList.toggle('selected',n===i);b.setAttribute('aria-pressed',n===i)});world?.set(w);tuneSound()}
+function select(i){index=i;const w=states[i];setSky(w.en);for(const [q,v] of [['#weather-title',w.name],['#weather-en',w.en],['#wind',w.wind],['#wave',w.wave],['#temp',w.temp]])$(q).textContent=v;document.documentElement.style.setProperty('--field',w.field);cards.forEach((b,n)=>{b.classList.toggle('selected',n===i);b.setAttribute('aria-pressed',n===i)});world?.set(w);ambience.setPhase(i)}
 function schedule(){clearTimeout(timer);if(auto&&!document.hidden)timer=setTimeout(()=>{select((index+1)%states.length);schedule()},12000)}
 $('#autoplay').onclick=()=>{auto=!auto;$('#autoplay').setAttribute('aria-pressed',auto);$('#autoplay [data-icon]').innerHTML=icon(auto?'pause':'play');$('.play-label').textContent=auto?'暂停轮播':'自动轮播';schedule()};
-function tuneSound(){if(!context)return;filter.frequency.setTargetAtTime([490,2650,680,970][index],context.currentTime,.7);gain.gain.setTargetAtTime(sounding&&!document.hidden?[.12,.22,.14,.16][index]:0,context.currentTime,.4)}
-$('#audio').onclick=async()=>{if(!context){context=new AudioContext();const buffer=context.createBuffer(1,context.sampleRate*7,context.sampleRate);const d=buffer.getChannelData(0);let last=0;for(let i=0;i<d.length;i++){last=last*.86+.14*(Math.random()*2-1);d[i]=last*2.2}const src=context.createBufferSource();src.buffer=buffer;src.loop=true;filter=context.createBiquadFilter();filter.type='lowpass';gain=context.createGain();gain.gain.value=0;src.connect(filter).connect(gain).connect(context.destination);src.start();const swell=context.createOscillator(),depth=context.createGain();swell.frequency.value=.15;depth.gain.value=210;swell.connect(depth).connect(filter.frequency);swell.start()}await context.resume();sounding=!sounding;tuneSound();const b=$('#audio');b.firstElementChild.innerHTML=icon(sounding?'sound':'mute');b.setAttribute('aria-pressed',sounding);b.title=sounding?'关闭环境音':'开启环境音';b.setAttribute('aria-label',b.title)};
-document.addEventListener('visibilitychange',()=>{schedule();tuneSound()});
+document.addEventListener('visibilitychange', schedule);
+document.querySelector('.view-selector').addEventListener('click', (event) => {
+ const view = event.target.closest('[data-view]');
+ if (view) ambience.setUnderwater(view.dataset.view === 'reef');
+});
 const full=$('#fullscreen');if(!document.fullscreenEnabled)full.hidden=true;full.onclick=async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()};document.addEventListener('fullscreenchange',()=>{full.firstElementChild.innerHTML=icon(document.fullscreenElement?'shrink':'expand');full.title=document.fullscreenElement?'退出全屏':'全屏';full.setAttribute('aria-label',full.title)});
-select(1);try{world=startWorld($('#world'),states[index])}catch(err){console.error(err);$('#scene-status').hidden=false;$('#scene-status').textContent='三维场景需要 WebGL 2，请在启用硬件加速的浏览器中打开。'}
+select(1);try{world=startWorld($('#world'),states[index],ambience.triggerThunder)}catch(err){console.error(err);$('#scene-status').hidden=false;$('#scene-status').textContent='三维场景需要 WebGL 2，请在启用硬件加速的浏览器中打开。'}

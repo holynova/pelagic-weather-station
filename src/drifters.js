@@ -1,10 +1,9 @@
 import * as T from 'three';
-import {randomStream} from './shipyard.js';
+import {subsurfaceParticles} from './offshore-particles.js';
 
-import {BOTTOM_DEPTH,SECTION_DEPTH,SUBMERGED,EXTERIOR} from './depths.js';
+import {SECTION_DEPTH,SUBMERGED,EXTERIOR} from './depths.js';
 
 export function driftingLife(scene){
- const rng=randomStream(201);
  // A translucent bell and trailing filaments share the same pulse and current.
  const bells=[],threads=[],count=4,segments=30;
  const mantle=new T.MeshPhysicalMaterial({color:'#98c8bd',emissive:'#367785',emissiveIntensity:.35,
@@ -31,14 +30,9 @@ export function driftingLife(scene){
   bell.traverse(o=>{o.layers.set(SUBMERGED);if(level<SECTION_DEPTH)o.layers.enable(EXTERIOR)});
   bell.scale.setScalar([1.15,.86,1.31,1.03][i%4]);bells.push({bell,top,level});threads.push({g,verts});
  }
- const dustCount=1450,xyz=new Float32Array(dustCount*3);
- for(let i=0;i<dustCount;i++){xyz[i*3]=(rng()-.5)*9.84;xyz[i*3+1]=-.5-rng()*(BOTTOM_DEPTH-.9);xyz[i*3+2]=(rng()-.5)*9.84}
- const dustGeom=new T.BufferGeometry();dustGeom.setAttribute('position',new T.Float32BufferAttribute(xyz,3));const clock={value:0},limit={value:SECTION_DEPTH};
- const dust=new T.Points(dustGeom,new T.ShaderMaterial({uniforms:{clock,limit},transparent:true,depthWrite:false,vertexShader:`
- uniform float clock,limit;varying float shine;void main(){vec3 pos=position;pos.x+=.09*sin(clock*.25+pos.z);pos.y+=.047*sin(clock*.47+pos.x);shine=.12+.14*pow(.5+.5*sin(clock*.9+position.z*23.),4.);gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);gl_PointSize=1.65;if(-pos.y>limit)gl_Position=vec4(2.,2.,2.,1.);}`,
- fragmentShader:`varying float shine;void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(.66,.91,.85,(1.-smoothstep(.12,1.,d))*shine);}`}));
- dust.layers.set(EXTERIOR);dust.layers.enable(SUBMERGED);scene.add(dust);
- return (t,diving=false)=>{clock.value=t;limit.value=diving?BOTTOM_DEPTH:SECTION_DEPTH;
+ const updateWaterParticles=subsurfaceParticles(scene);
+ return (t,diving=false,rain=0)=>{
+ updateWaterParticles(t,diving,rain);
  bells.forEach(({bell,top,level},i)=>{
   if(!diving&&level>SECTION_DEPTH)return;
   const phase=t*1.73+i*2.3,pulse=Math.sin(phase);

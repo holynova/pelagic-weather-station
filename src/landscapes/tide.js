@@ -1,3 +1,4 @@
+import { tidalSpindrift } from './coastal-particles.js';
 import * as THREE from 'three';
 import { bedding, bench, noise, poolLevel } from './tidal-bed.js';
 import { grainGLSL, ripples, tidalWater } from './tidal-water.js';
@@ -424,6 +425,7 @@ export function buildTide(root, phase, { fromLevel } = {}) {
   edge.geometry.setAttribute('rim', new THREE.BufferAttribute(rim, 1));
   // Both end rows start on the bed; their shader lifts the upper row at runtime.
   edge.frustumCulled = false;
+  tidalSpindrift(root, phase, clock, level, bed, N, retained);
   specimens(root, target);
   cobbles(root);
   return {

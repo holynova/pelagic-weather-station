@@ -471,6 +471,10 @@ export function buildTerraces(root, phase) {
   planting(root, phase, time);
   return {
     focus: [0.4, 0.75, contour(0.4, 0.58)],
+    groundAt(x, z) {
+      const band = heights.findIndex((height, i) => z <= contour(x, breaks[i + 1]));
+      return heights[band < 0 ? heights.length - 1 : band];
+    },
     update(t) {
       time.value = t;
     },

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
+import { aeolianParticles } from './coastal-particles.js';
 import { sandGrainTexture } from './sand-grain.js';
 import {
-  randomSequence,
   surface,
   vertex,
   strip,
@@ -176,61 +176,6 @@ function sandMaterial(time, phase) {
   return mat;
 }
 
-function airborne(root, phase, clock) {
-  const random = randomSequence(1717);
-  const count = [145, 100, 290, 225][phase];
-  const positions = new Float32Array(count * 3);
-  const opacity = new Float32Array(count);
-  const driftData = Array.from({ length: count }, () => [
-    random() * 9.5 - 4.75,
-    random(),
-    random(),
-    random(),
-  ]);
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute('opacity', new THREE.BufferAttribute(opacity, 1).setUsage(THREE.DynamicDrawUsage));
-  const mat = new THREE.ShaderMaterial({
-    uniforms: { tint: { value: color(['#ffdeb0', '#fff0b6', '#ffc07b', '#becddc'][phase]) }, clock },
-    vertexShader: `
-      attribute float opacity;
-      varying float dustOpacity;
-      void main() {
-        dustOpacity = opacity;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
-        gl_PointSize = 1.65;
-      }`,
-    fragmentShader: `
-      uniform vec3 tint;
-      varying float dustOpacity;
-      void main() {
-        float edge = 1. - smoothstep(.16, .5, length(gl_PointCoord - .5));
-        gl_FragColor = vec4(tint, dustOpacity * .67 * edge);
-        #include <colorspace_fragment>
-      }`,
-    transparent: true,
-    depthWrite: false,
-    toneMapped: false,
-  });
-  const points = new THREE.Points(geometry, mat);
-  points.frustumCulled = false;
-  root.add(points);
-  return (t) => {
-    for (let k = 0; k < count; k++) {
-      const [base, seed, mag, speed] = driftData[k];
-      const q = (seed + t * (0.17 + 0.19 * speed)) % 1;
-      opacity[k] = Math.min(1, q * 8, (1 - q) * 5);
-      const x = base + 0.19 * q + 0.027 * Math.sin(TAU * q + seed * 5);
-      const z = crest(x) - 0.025 + q * (0.75 + mag * 0.58);
-      positions[3 * k] = x;
-      positions[3 * k + 2] = z;
-      positions[3 * k + 1] = elevation(x, z) + 0.011 + Math.sin(Math.PI * q) * (0.13 + mag * 0.37);
-    }
-    geometry.attributes.position.needsUpdate = true;
-    geometry.attributes.opacity.needsUpdate = true;
-  };
-}
-
 export function buildDunes(root, phase) {
   const clock = { value: 0 },
     mesh = surface();
@@ -285,13 +230,11 @@ export function buildDunes(root, phase) {
       [1, sand],
     ],
   );
-  const advance = airborne(root, phase, clock);
-  advance(0);
+  aeolianParticles(root, phase, clock, crest, elevation);
   return {
     focus: [0.55, 1.46, crest(0.55)],
     update(t) {
       clock.value = t;
-      advance(t);
     },
   };
 }
