@@ -63,25 +63,3 @@ export function crew(boat){
  part(p,new T.TubeGeometry(tail,22,.021,8,false),fur);for(let i=0;i<5;i++){const a=tail.getPoint((i+1)/6);oval(p,a.toArray(),[.020,.021,.022],stripe)}
  consolidate(p);
 }
-
-export function granitePile(parent,stones){
- const rng=randomStream(715);
- const texture=paintedTexture(512,512,(c,w,h)=>{
-  c.fillStyle='#6b756e';c.fillRect(0,0,w,h);
-  for(let i=0;i<50000;i++){const a=rng(),x=rng()*w,y=rng()*h;c.fillStyle=a<.48?'#2f393548':a<.90?'#b7b2a150':'#82946c78';c.fillRect(x,y,rng()*5+1,rng()*3+.6)}
-  for(let i=0;i<34;i++){let x=rng()*w,y=rng()*h;c.beginPath();c.moveTo(x,y);for(let j=0;j<10;j++){x+=rng()*13;y+=(rng()-.54)*15;c.lineTo(x,y)}c.strokeStyle=i%3?'#404d464c':'#c5c3b466';c.lineWidth=rng()*3+.4;c.stroke()}
- });
- const rock=new T.MeshStandardMaterial({map:texture,bumpMap:texture,bumpScale:.027,vertexColors:true,roughness:.74});
- for(const [x,y,z,r] of stones){
-  const geom=new T.IcosahedronGeometry(r,3),pos=geom.attributes.position,colors=[];const phase=rng()*6.28;
-  for(let j=0;j<pos.count;j++){
-   const X=pos.getX(j),Y=pos.getY(j),Z=pos.getZ(j);
-   const n=.15*Math.sin(X*7.5+phase+Z*4.82)+.07*Math.cos(Y*11-X*8+Z*2)+.045*Math.sin(Z*19+X*15);
-   pos.setXYZ(j,X*(1+n),Y*(1+n)-.035*Math.cos(Y*24+Z*5),Z*(1+n));
-   const moss=.5+.5*Math.sin(X*15.1+Z*11.2+phase);
-   const color=new T.Color(Y>r*.40&&moss>.43?'#9cac85':Y<-.04?'#57645f':'#c1c3b7');
-   color.multiplyScalar(.85+.12*Math.sin(Y*45+Z*3+phase));colors.push(color.r,color.g,color.b);
-  }
-  geom.setAttribute('color',new T.Float32BufferAttribute(colors,3));geom.computeVertexNormals();const m=part(parent,geom,rock,[x,y,z]);m.scale.set(1,.78,.95);m.rotation.y=phase;
- }
-}

@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {box,part,strut,steel,line,randomStream,paintedTexture,consolidate} from './shipyard.js';
 
-const bedHeight=(x,z)=>-1.58+.064*Math.sin(x*.94+z*1.17)+.040*Math.cos(z*2.42-x*.45)+.015*Math.sin(x*10+z*3);
+import {bedHeight, EXTERIOR, SUBMERGED, SECTION_DEPTH, SEA_WIDTH} from './depths.js';
 function latheFish(){
  const outline=[[-.17,.010],[-.117,.017],[-.074,.044],[.005,.062],[.082,.055],[.129,.034],[.159,.006]];
  const p=[],colors=[],index=[];const r=12;
@@ -19,32 +19,34 @@ function latheFish(){
 export function makeBed(scene){
  const rng=randomStream(347),staticParts=new T.Group();scene.add(staticParts);
  const sandTexture=paintedTexture(512,512,(c,w,h)=>{c.fillStyle='#7b8573';c.fillRect(0,0,w,h);for(let i=0;i<38000;i++){c.fillStyle=i%3?'#374e4b62':'#c6bca477';const r=.4+rng()*1.5;c.fillRect(rng()*w,rng()*h,r,r*.7)}});
- sandTexture.wrapS=sandTexture.wrapT=T.RepeatWrapping;sandTexture.repeat.set(4,4);
+ sandTexture.wrapS=sandTexture.wrapT=T.RepeatWrapping;sandTexture.repeat.set(40,40);
  const sand=new T.MeshStandardMaterial({map:sandTexture,bumpMap:sandTexture,bumpScale:.015,roughness:.87});
- const bed=new T.PlaneGeometry(10,10,86,86);bed.rotateX(-Math.PI/2);const points=bed.attributes.position;
+ const bed=new T.PlaneGeometry(120,120,160,160);bed.rotateX(-Math.PI/2);const points=bed.attributes.position;
  for(let i=0;i<points.count;i++){points.setY(i,bedHeight(points.getX(i),points.getZ(i)))}bed.computeVertexNormals();part(staticParts,bed,sand);
- // Visible sediment core, with a rippled top edge, fine gravel and dark laminations.
- const core=paintedTexture(1024,128,(c,w,h)=>{
-  const g=c.createLinearGradient(0,0,0,h);g.addColorStop(0,'#9c947c');g.addColorStop(.27,'#8b8269');g.addColorStop(.48,'#77715d');g.addColorStop(1,'#504e42');c.fillStyle=g;c.fillRect(0,0,w,h);
-  for(let i=0;i<12;i++){c.beginPath();const y=10+i*10;for(let x=0;x<=w;x+=3){const v=y+2*Math.sin(x*.033+i*.7)+3*Math.sin(x*.007+i);if(!x)c.moveTo(x,v);else c.lineTo(x,v)}c.strokeStyle=i%2?'#bfb09450':'#4d534653';c.lineWidth=1+rng()*2;c.stroke()}
-  for(let i=0;i<18000;i++){c.fillStyle=i%2?'#504e3c38':'#ddd2b154';c.fillRect(rng()*w,rng()*h,rng()*4+1,rng()*2+.6)}
+ // The display base caps a sample of the water column. The sea floor is far below it.
+ const plinth=new T.Group();scene.add(plinth);
+ const frame=steel('#192d36',.50,.36),brass=steel('#96794f',.41,.58);
+ box(plinth,[0,-SECTION_DEPTH-.036,0],[SEA_WIDTH+.035,.075,SEA_WIDTH+.035],frame,.011);
+ box(plinth,[0,-SECTION_DEPTH-.084,0],[SEA_WIDTH+.05,.023,SEA_WIDTH+.05],brass,.006);
+ box(plinth,[0,-SECTION_DEPTH-.127,0],[SEA_WIDTH+.08,.065,SEA_WIDTH+.08],frame,.014);
+ plinth.traverse(p=>p.layers.set(EXTERIOR));
+ const stoneColors=['#536a65','#435954','#788079','#5b6860'].map(color=>{
+  const m=steel(color,.91,.04);m.bumpMap=sandTexture;m.bumpScale=.012;m.vertexColors=true;return m;
  });
- const coreMat=new T.MeshStandardMaterial({map:core,bumpMap:core,bumpScale:.008,roughness:.85,side:T.DoubleSide});
- for(let face=0;face<4;face++){
-  const xyz=[],uv=[],idx=[];
-  for(let j=0;j<=90;j++){const u=j/90,q=u*10-5,x=[q,5,-q,-5][face],z=[5,-q,-5,q][face];xyz.push(x,bedHeight(x,z)+.002,z,x,-1.985,z);uv.push(u,1,u,0);if(j){const k=j*2;idx.push(k-2,k-1,k,k,k-1,k+1)}}
-  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();part(staticParts,g,coreMat);
- }
- const frame=steel('#233133',.55,.39),brass=steel('#9d8052',.41,.58);
- box(staticParts,[0,-2.021,0],[10.035,.080,10.035],frame,.015);
- box(staticParts,[0,-2.077,0],[10.06,.030,10.06],brass,.006);
- box(staticParts,[0,-2.13,0],[10.09,.086,10.09],frame,.018);
- const stoneColors=['#536a65','#435954','#788079','#5b6860'].map(c=>steel(c,.96,.02));
  for(let i=0;i<150;i++){
   const edge=rng()<.78,axis=rng()<.5,sign=rng()<.5?1:-1;
   const edgeAt=sign*(4.07+rng()*.79),span=(rng()-.5)*9.65;
   const x=edge?(axis?edgeAt:span):span,z=edge?(axis?span:edgeAt):(rng()-.5)*9.65;
-  const r=.035+Math.pow(rng(),2.9)*.24;const rock=part(staticParts,new T.IcosahedronGeometry(r,1),stoneColors[i%4],[x,bedHeight(x,z)+r*.24,z]);rock.scale.set(1.16,.68,.74+rng()*.29);rock.rotation.set(rng(),rng()*6,rng()*.6);
+  const r=.035+Math.pow(rng(),2.9)*.24;const g=new T.IcosahedronGeometry(r,2),positions=g.attributes.position,tints=[];
+  for(let k=0;k<positions.count;k++){
+   const X=positions.getX(k)/r,Y=positions.getY(k)/r,Z=positions.getZ(k)/r;
+   const relief=1+.12*Math.sin(6.1*X+2.2*Z+i)*Math.cos(4.6*Y-Z);
+   positions.setXYZ(k,X*r*relief,Y*r*relief,Z*r*relief);
+   const vein=.77+.16*Math.sin(Y*18+X*6+Z*3+i)+.08*Y;
+   tints.push(vein*.94,vein,vein*.97);
+  }
+  g.setAttribute('color',new T.Float32BufferAttribute(tints,3));g.computeVertexNormals();
+  const rock=part(staticParts,g,stoneColors[i%4],[x,bedHeight(x,z)+r*.24,z]);rock.scale.set(1.16,.68,.74+rng()*.29);rock.rotation.set(rng(),rng()*6,rng()*.6);
  }
  // Old anchor partly buried in sand near the front face.
  const salvaged=steel('#51594f',.66,.43),fluke=steel('#687468',.72,.34);
@@ -58,6 +60,7 @@ export function makeBed(scene){
  const end=eye.position;
  for(let i=0;i<20;i++){const u=i/19;const chain=part(staticParts,new T.TorusGeometry(.036,.008,5,14),salvaged,[end.x+i*.047,end.y-(end.y-bedHeight(end.x+i*.047,4.62)-.032)*Math.sin(u*Math.PI*.5),end.z+.046*Math.sin(u*6)]);chain.rotation.x=i%2?.47:1.34}
  consolidate(staticParts);
+ staticParts.traverse(p=>p.layers.set(SUBMERGED));
  // Kelp blades share one mesh. Anchored bases stay fixed as the current flexes their tips.
  const kelpPos=[],kelpColor=[],kelpIndex=[],bend=[];
  for(let k=0;k<24;k++){
@@ -72,17 +75,33 @@ export function makeBed(scene){
   }
  }
  const kelpGeom=new T.BufferGeometry();kelpGeom.setAttribute('position',new T.Float32BufferAttribute(kelpPos,3));kelpGeom.setAttribute('color',new T.Float32BufferAttribute(kelpColor,3));kelpGeom.setAttribute('bend',new T.Float32BufferAttribute(bend,1));kelpGeom.setIndex(kelpIndex);kelpGeom.computeVertexNormals();
- const clock={value:0},kelpMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.7,side:T.DoubleSide});kelpMat.onBeforeCompile=s=>{s.uniforms.tideTime=clock;s.vertexShader='uniform float tideTime;attribute float bend;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.x+=.075*bend*sin(tideTime*1.25+position.z*2.1+position.x);')};scene.add(new T.Mesh(kelpGeom,kelpMat));
- const fishCount=82,fishes=new T.InstancedMesh(latheFish(),new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,metalness:.36,roughness:.38}),fishCount);
- fishes.instanceMatrix.setUsage(T.DynamicDrawUsage);fishes.frustumCulled=false;scene.add(fishes);
- const fishSeed=Array.from({length:fishCount},(_,i)=>({school:i%3,a:rng(),b:rng(),c:rng(),scale:.63+rng()*.69}));
+ const clock={value:0},kelpMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.7,side:T.DoubleSide});kelpMat.onBeforeCompile=s=>{s.uniforms.tideTime=clock;s.vertexShader='uniform float tideTime;attribute float bend;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.x+=.075*bend*sin(tideTime*1.25+position.z*2.1+position.x);')};const fronds=new T.Mesh(kelpGeom,kelpMat);fronds.layers.set(SUBMERGED);scene.add(fronds);
+ const geom=latheFish();
+ const schools=[1.0,3.7,6.1,10.4,15,21,28.0,34,38.4].map((depth,i)=>{
+  const fishCount=9+(i===0?10:0)-(i>3?2:0);
+  const tint=new T.Color().setRGB(.94-depth*.009,1-depth*.006,1-depth*.002);
+  const material=new T.MeshStandardMaterial({color:tint,vertexColors:true,side:T.DoubleSide,metalness:.30,roughness:.39});
+  const fish=new T.InstancedMesh(geom,material,fishCount);
+  fish.instanceMatrix.setUsage(T.DynamicDrawUsage);fish.frustumCulled=false;
+  fish.layers.set(SUBMERGED);if(depth<SECTION_DEPTH-.4)fish.layers.enable(EXTERIOR);
+  scene.add(fish);
+  const seeds=Array.from({length:fishCount},()=>({a:rng(),b:rng(),c:rng(),size:.65+rng()*.72}));
+  return {depth,fish,seeds};
+ });
  const dummy=new T.Object3D();
- return t=>{
+ return (t,diving=false)=>{
   clock.value=t;
-  fishSeed.forEach((f,i)=>{
-   const a=t*(.13+f.school*.022)+f.school*2.19+(f.a-.5)*.58,rx=3.9+f.b*.73,rz=3.80+f.c*.76;
-   dummy.position.set(Math.cos(a)*rx,-.98+f.school*.16+(f.b-.5)*.36+Math.sin(t*1.5+i)*.036,Math.sin(a)*rz);
-   dummy.rotation.y=Math.atan2(-Math.cos(a)*rz,-Math.sin(a)*rx);dummy.rotation.z=.05*Math.cos(t*2.8+i);dummy.scale.setScalar(f.scale);dummy.updateMatrix();fishes.setMatrixAt(i,dummy.matrix);
-  });fishes.instanceMatrix.needsUpdate=true;
+  schools.forEach(({depth,fish,seeds},i)=>{
+   if(!diving&&depth>SECTION_DEPTH)return;
+   seeds.forEach((f,j)=>{
+    const a=t*(.11+i*.004)+1.19*i+(f.a-.5)*.79;
+    const rx=2.9+f.b*1.6,rz=2.6+f.c*1.6;
+    dummy.position.set(Math.cos(a)*rx,-depth+.23*Math.sin(a*2)+(f.b-.5)*.55+Math.sin(t*1.5+j)*.04,Math.sin(a)*rz);
+    dummy.rotation.y=Math.atan2(-Math.cos(a)*rz,-Math.sin(a)*rx)+.038*Math.sin(t*5+j);
+    dummy.rotation.z=.071*Math.cos(t*2.7+j);dummy.scale.setScalar(f.size);
+    dummy.updateMatrix();fish.setMatrixAt(j,dummy.matrix);
+   });
+   fish.instanceMatrix.needsUpdate=true;
+  });
  };
 }

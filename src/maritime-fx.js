@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {wave} from './ocean.js';
-import {randomStream,paintedTexture,box,part,steel,strut,consolidate} from './shipyard.js';
-import {halo} from './wheelhouse.js';
+import {randomStream,paintedTexture} from './shipyard.js';
+import {SEA_WIDTH} from './depths.js';
 
 export function environment(scene,renderer){
  const skyTexture=paintedTexture(1024,512,(c,w,h)=>{
@@ -15,26 +15,6 @@ export function environment(scene,renderer){
  skyTexture.mapping=T.EquirectangularReflectionMapping;
  const generator=new T.PMREMGenerator(renderer),baked=generator.fromEquirectangular(skyTexture);
  scene.environment=baked.texture;scene.environmentIntensity=.56;generator.dispose();skyTexture.dispose();
-}
-
-export function rockDetail(island){
- const rng=randomStream(895),p=new T.Group();island.add(p);
- const stoneMaterials=['#515753','#64706a','#687367','#798072','#464f50'].map(c=>steel(c,.91,.02));
- for(let i=0;i<27;i++){
-  const a=rng()*Math.PI*2,rad=.53+rng()*.50,r=.14+rng()*.32;
-  const g=new T.IcosahedronGeometry(r,1),attr=g.attributes.position;
-  for(let j=0;j<attr.count;j++){const x=attr.getX(j),y=attr.getY(j),z=attr.getZ(j),n=1+.108*Math.sin(x*21+z*14)*Math.cos(y*18-z*11);attr.setXYZ(j,x*n,y*n,z*n)}
-  g.computeVertexNormals();const m=part(p,g,stoneMaterials[i%5],[Math.cos(a)*rad,.14-.19*rad,Math.sin(a)*rad-.07]);m.scale.set(1.09,.84+rng()*.54,.72+rng()*.28);m.rotation.y=a;
- }
- const metal=steel('#394544',.43,.53),cream=steel('#c7bc9a',.7,.12);
- for(let i=0;i<15;i++){const y=.80+i*.077,r=.39-(y-.79)*.13;const hoop=part(p,new T.TorusGeometry(r,.005,5,48),i%4?cream:metal,[0,y,-.24]);hoop.rotation.x=Math.PI/2}
- for(const x of [-.106,.106])strut(p,[x,.40,.21],[x,1.98,.018],.012,metal);
- for(let i=0;i<12;i++){const f=i/12,y=.51+1.45*f,z=.20-.18*f;strut(p,[-.11,y,z],[.11,y,z],.009,metal)}
- // Gallery brackets, a Fresnel lens and copper roof ribs.
- const lens=steel('#c3954c',.17,.69);
- for(let j=0;j<7;j++){const tor=part(p,new T.TorusGeometry(.211,.007,5,32),lens,[0,2.086+j*.045,-.24]);tor.rotation.x=Math.PI/2}
- for(let i=0;i<12;i++){const a=i*Math.PI/6,dx=Math.cos(a),dz=Math.sin(a);strut(p,[dx*.22,1.82,-.24+dz*.22],[dx*.34,1.97,-.24+dz*.34],.013,metal);strut(p,[dx*.341,2.424,-.24+dz*.341],[dx*.03,2.68,-.24+dz*.03],.006,lens)}
- halo(p,[0,2.25,-.24],.85,'#ffc26b');consolidate(p);
 }
 
 export function spraySystem(scene,boat){
@@ -57,13 +37,12 @@ export function spraySystem(scene,boat){
    if(spray.visible){
     for(let i=0;i<count;i++){
       const [a,b,c,d]=seeds[i],phase=(t*(.79+d*.57)+c)%1,age=phase*.73;
-      let x=(a-.5)*9.8,z=(b-.5)*9.8;
-      // Reserve two finer mist plumes for water striking the bow and reef.
-      const bow=i%7===0,reef=i%9===0&&!bow;
+      let x=(a-.5)*(SEA_WIDTH-.7),z=(b-.5)*(SEA_WIDTH-.55);
+      // Spray collects where the bow meets the incoming swell.
+      const bow=i%7===0;
       if(bow){x=2.40+(a-.5)*.84;z=.44+(b-.5)*1.30}
-      if(reef){x=-3.62+Math.cos(a*6.28)*1.06;z=-1.45+Math.sin(a*6.28)*1.03}
       const base=wave(x,z,t-age,amp),crest=T.MathUtils.smoothstep(base/Math.max(amp,.08),.33,.81);
-      const force=bow?.55+.40*Math.sin(t*1.8)**2:reef?.65:crest;
+      const force=bow?.55+.40*Math.sin(t*1.8)**2:crest;
       const j=i*3;pos[j]=x+age*(.39+.65*c);pos[j+2]=z+age*(.16+.48*b);
       pos[j+1]=base+.036+Math.sin(phase*Math.PI)*(.12+.48*d)*force+age*.045;
       alpha[i]=Math.sin(Math.PI*phase)*force*density*(.40+.39*a);

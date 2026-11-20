@@ -1,6 +1,8 @@
 import * as T from 'three';
 import {randomStream} from './shipyard.js';
 
+import {BOTTOM_DEPTH,SECTION_DEPTH,SUBMERGED,EXTERIOR} from './depths.js';
+
 export function driftingLife(scene){
  const rng=randomStream(201);
  // A translucent bell and trailing filaments share the same pulse and current.
@@ -18,19 +20,24 @@ export function driftingLife(scene){
   const root=new T.Group();bell.add(root);
   const verts=new Float32Array(8*segments*2*3),g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(verts,3).setUsage(T.DynamicDrawUsage));
   const filament=new T.LineSegments(g,new T.LineBasicMaterial({color:'#a4c9b9',transparent:true,opacity:.57,depthWrite:false}));filament.frustumCulled=false;root.add(filament);
-  bell.scale.setScalar([1.02,.74,.93,.67][i]);bells.push({bell,top});threads.push({g,verts});
+  const level=[4.8,12.7,25.5,34.8][i];
+  bell.traverse(o=>{o.layers.set(SUBMERGED);if(level<SECTION_DEPTH)o.layers.enable(EXTERIOR)});
+  bell.scale.setScalar([1.15,.86,1.31,1.03][i%4]);bells.push({bell,top,level});threads.push({g,verts});
  }
- const dustCount=240,xyz=new Float32Array(dustCount*3);
- for(let i=0;i<dustCount;i++){xyz[i*3]=(rng()-.5)*9.84;xyz[i*3+1]=-1.51+rng()*1.10;xyz[i*3+2]=(rng()-.5)*9.84}
- const dustGeom=new T.BufferGeometry();dustGeom.setAttribute('position',new T.Float32BufferAttribute(xyz,3));const clock={value:0};
- const dust=new T.Points(dustGeom,new T.ShaderMaterial({uniforms:{clock},transparent:true,depthWrite:false,vertexShader:`
- uniform float clock;varying float shine;void main(){vec3 pos=position;pos.x+=.09*sin(clock*.25+pos.z);pos.y+=.047*sin(clock*.47+pos.x);shine=.12+.14*pow(.5+.5*sin(clock*.9+position.z*23.),4.);gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);gl_PointSize=1.75;}`,
+ const dustCount=1450,xyz=new Float32Array(dustCount*3);
+ for(let i=0;i<dustCount;i++){xyz[i*3]=(rng()-.5)*9.84;xyz[i*3+1]=-.5-rng()*(BOTTOM_DEPTH-.9);xyz[i*3+2]=(rng()-.5)*9.84}
+ const dustGeom=new T.BufferGeometry();dustGeom.setAttribute('position',new T.Float32BufferAttribute(xyz,3));const clock={value:0},limit={value:SECTION_DEPTH};
+ const dust=new T.Points(dustGeom,new T.ShaderMaterial({uniforms:{clock,limit},transparent:true,depthWrite:false,vertexShader:`
+ uniform float clock,limit;varying float shine;void main(){vec3 pos=position;pos.x+=.09*sin(clock*.25+pos.z);pos.y+=.047*sin(clock*.47+pos.x);shine=.12+.14*pow(.5+.5*sin(clock*.9+position.z*23.),4.);gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);gl_PointSize=1.65;if(-pos.y>limit)gl_Position=vec4(2.,2.,2.,1.);}`,
  fragmentShader:`varying float shine;void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(.66,.91,.85,(1.-smoothstep(.12,1.,d))*shine);}`}));
- scene.add(dust);
- return t=>{clock.value=t;bells.forEach(({bell,top},i)=>{
+ dust.layers.set(EXTERIOR);dust.layers.enable(SUBMERGED);scene.add(dust);
+ return (t,diving=false)=>{clock.value=t;limit.value=diving?BOTTOM_DEPTH:SECTION_DEPTH;
+ bells.forEach(({bell,top,level},i)=>{
+  if(!diving&&level>SECTION_DEPTH)return;
   const phase=t*1.73+i*2.3,pulse=Math.sin(phase);
-  if(i<2)bell.position.set(-.67+i*.86+.19*Math.sin(t*.20+i),-.73+.14*Math.sin(t*.51+i),4.30+i*.15);
-  else bell.position.set(4.52+.06*Math.sin(t*.22),-.82+.11*Math.sin(t*.42+i),-.9+(i-2)*1.6+.23*Math.cos(t*.19+i));
+  const x=2.15*Math.sin(i*1.72+.22*Math.sin(t*.17));
+  const z=i<2?3.63+i*.42:1.15*Math.cos(i*1.35+t*.085);
+  bell.position.set(x,-level+.18*Math.sin(t*.48+i),z);
   top.scale.set(1+.086*pulse,1-.12*pulse,1+.086*pulse);
   const {g,verts}=threads[i];let k=0;
   for(let j=0;j<8;j++){const a=j*Math.PI/4,len=.20+.105*Math.sin(j*5+i)**2;

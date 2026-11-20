@@ -85,7 +85,9 @@ export function wheelhouse(boat){
  for(const x of [.027,.265])box(p,[x,1.798,-.12],[.078,.053,.29],iron,.009);
  box(p,[.69,1.816,.12],[.34,.060,.33],iron,.018);
  for(let i=0;i<8;i++)box(p,[.561+i*.036,1.849,.12],[.021,.018,.27],ivory,.003);
- cylinder(p,[.90,1.913,-.29],.059,.29,ivory);box(p,[.90,2.07,-.29],[.56,.066,.072],ivory,.021);
+ cylinder(p,[.90,1.913,-.29],.059,.29,ivory);
+ const radar=new T.Group();radar.position.set(.90,2.07,-.29);p.add(radar);
+ box(radar,[0,0,0],[.56,.066,.072],ivory,.021);
  strut(p,[.99,1.81,-.58],[1.06,2.89,-.58],.011,iron);
  for(const s of [-1,1]){
    box(p,[1.04,1.797,s*.68],[.19,.09,.10],iron,.013);
@@ -100,7 +102,7 @@ export function wheelhouse(boat){
  cylinder(p,[.02,2.213,-.47],.075,.012,rubber);
  for(const y of [1.851,2.06]){const strap=ring(p,[.02,y,-.47],.082,.007,bronze);strap.rotation.x=Math.PI/2}
  consolidate(p);
- return p;
+ return radar;
 }
 
 export function deckGear(boat){

@@ -1,6 +1,6 @@
 import * as T from 'three';
-import {crew,granitePile} from './coastal-models.js';
-import {loftHull, consolidate} from './shipyard.js';
+import {crew} from './coastal-models.js';
+import {loftHull, consolidate, paintedTexture} from './shipyard.js';
 import {wheelhouse, deckGear} from './wheelhouse.js';
 const palette=new Map();
 export function mat(color){if(!palette.has(color))palette.set(color,new T.MeshStandardMaterial({color,roughness:.55,metalness:.13,flatShading:false}));return palette.get(color)}
@@ -14,10 +14,22 @@ function rope(p,pts,r,c){const curve=new T.CatmullRomCurve3(pts.map(q=>new T.Vec
 export function group(p){const g=new T.Group();p.add(g);return g}
 const navy='#183a44',red='#b94732',cream='#e9dbc0',wood='#945f3e',amber='#ffc65a',iron='#39484a',teal='#437778',ropeColor='#c7ad7b';
 const lit=new T.MeshStandardMaterial({color:'#ffcf77',emissive:'#ff9b38',emissiveIntensity:.80,roughness:.35});
+function fenderRubber() {
+ const tread=paintedTexture(768,192,(c,w,h)=>{
+  c.fillStyle='#777';c.fillRect(0,0,w,h);
+  c.strokeStyle='#454545';c.lineWidth=5;
+  for(let x=-16;x<w;x+=16){
+   c.beginPath();c.moveTo(x,62);c.lineTo(x+10,93);c.moveTo(x+6,99);c.lineTo(x-3,129);c.stroke();
+  }
+  for(const y of [27,34,49,72,121,143,157,164]){c.fillStyle='#aaa';c.fillRect(0,y,w,2)}
+ });
+ tread.wrapS=T.RepeatWrapping;
+ return new T.MeshStandardMaterial({color:'#273131',metalness:.035,roughness:.62,bumpMap:tread,bumpScale:.007});
+}
 export function vessel(scene){
 const p=group(scene);
 loftHull(p);
-wheelhouse(p);
+const radar=wheelhouse(p);
 deckGear(p);
 // Aft A-frame, working boom, rope stays, and pennants.
 for(const s of [-1,1]){rod(p,[-.62,.52,s*.68],[-.52,2.78,s*.18],.063,'#dca558');rod(p,[-1.58,.56,s*.7],[-.52,2.78,s*.18],.017,ropeColor)}
@@ -25,16 +37,41 @@ rod(p,[-.52,2.76,-.33],[-.52,2.76,.33],.07,wood);rod(p,[-.52,2.65,0],[-.49,3.65,
 rod(p,[-.52,3.09,-.65],[-.52,3.09,.65],.036,wood);
 for(const s of [-1,1])rope(p,[[-.49,3.46,0],[.35,2.42,s*.26],[2.08,.92,s*.16]],.014,ropeColor);
 rod(p,[-.58,1.43,0],[-1.98,2.25,.21],.055,'#cc933d');rope(p,[[-.5,3.16,0],[-1.2,2.64,.10],[-1.98,2.25,.21]],.015,iron);rope(p,[[-1.98,2.25,.21],[-1.96,1.75,.21],[-1.86,.96,.21]],.019,ropeColor);
-const flag=group(p);flag.position.set(-.49,3.45,0);const fg=new T.BufferGeometry();fg.setAttribute('position',new T.Float32BufferAttribute([0,.12,0,-.67,.055,.10,-.45,-.04,.06,0,.12,0,-.45,-.04,.06,0,-.10,0],3));fg.computeVertexNormals();const fm=mat('#e76a3e');fm.side=T.DoubleSide;mesh(flag,fg,fm);
+// A tapered, double-hemmed pennant. Its luff is fixed to the mast.
+const flag=group(p);flag.position.set(-.49,3.45,0);
+const cloth=new T.PlaneGeometry(1,1,24,4);
+const points=cloth.attributes.position,uv=cloth.attributes.uv;
+const fabric=paintedTexture(256,96,(c,w,h)=>{
+ c.fillStyle='#b94e33';c.fillRect(0,0,w,h);
+ c.strokeStyle='#d48a62';c.lineWidth=2;c.setLineDash([4,3]);
+ c.strokeRect(3,5,w-6,h-10);c.fillStyle='#e2c7a0';c.fillRect(0,0,9,h);
+ for(let i=0;i<h;i+=3){c.fillStyle='#502f272d';c.fillRect(0,i,w,1)}
+});
+const clothMat=new T.MeshStandardMaterial({map:fabric,side:T.DoubleSide,roughness:.93});
+mesh(flag,cloth,clothMat);
+function trimPennant(t,wind){
+ for(let i=0;i<points.count;i++){
+  const u=uv.getX(i),v=uv.getY(i)-.5;
+  const flutter=Math.sin(t*(3.6+wind*3.1)-u*9.4);
+  points.setXYZ(i,-.67*u,v*.22*(1-u*.81)-(.13-.10*wind)*u+.018*u*flutter,
+    u*(.036+.083*wind)*flutter+.012*u*Math.sin(t*8.1-u*18));
+ }
+ points.needsUpdate=true;cloth.computeVertexNormals();
+}
+trimPennant(0,.8);
+const tireRubber=fenderRubber();
+const tireSection=[[.105,-.019],[.108,-.033],[.129,-.045],[.178,-.048],[.204,-.040],[.218,-.024],
+ [.220,0],[.218,.024],[.204,.040],[.178,.048],[.129,.045],[.108,.033],[.105,.019],[.105,-.019]].map(v=>new T.Vector2(...v));
 for(const s of [-1,1]){
 for(let i=0;i<4;i++){const x=-1.9+i*.36;rod(p,[x,.53,s*.71],[x,.87,s*.71],.022,cream)}
 rod(p,[-1.91,.87,s*.71],[-.82,.87,s*.71],.025,cream);
 for(const [x,z,y] of [[1.4,.59,.60],[1.78,.40,.72],[2.13,.13,.84]])rod(p,[x,y,s*z],[x,y+.34,s*z],.022,cream);
 rope(p,[[1.32,.94,s*.63],[1.8,1.06,s*.39],[2.15,1.19,s*.12]],.023,cream);
 for(const [x,z] of [[-1.47,.91],[-.70,.974],[.58,.948]]){
- const tire=ring(p,x,.255,s*z,.164,.060,'#28302f');tire.rotation.y=s*.10;
- const bead=ring(p,x,.255,s*(z+.043),.152,.010,'#3c4240');bead.rotation.y=s*.10;
- rope(p,[[x-.05,.56,s*(z-.055)],[x-.038,.50,s*(z+.015)],[x+.012,.395,s*z],[x+.055,.49,s*(z-.002)],[x+.055,.55,s*(z-.055)]],.012,ropeColor)
+ const tire=mesh(p,new T.LatheGeometry(tireSection,48),tireRubber,x,.255,s*z);
+ tire.rotation.set(Math.PI/2,s*.07,0);
+ rope(p,[[x-.047,.56,s*(z-.053)],[x-.030,.48,s*(z+.049)],[x+.010,.365,s*(z+.048)],
+  [x+.021,.355,s*(z-.015)],[x+.044,.47,s*(z-.039)],[x+.056,.55,s*(z-.055)]],.011,ropeColor);
 }
 ring(p,-.042,1.0,s*.66,.165,.042,'#d96b3b');
 for(let k=0;k<4;k++){const patch=mesh(p,new T.TorusGeometry(.165,.044,9,10,.43),cream,-.042,1.0,s*.66);patch.rotation.z=k*Math.PI/2+.18}
@@ -48,9 +85,4 @@ for(const [x,z] of [[-1.67,.35],[-1.03,.43]]){box(p,x,.65,z,.40,.25,.36,teal);fo
 for(let i=0;i<4;i++){const coil=ring(p,1.65,.74+i*.016,.04,.145-i*.017,.015,ropeColor);coil.rotation.x=Math.PI/2}
 for(let i=0;i<5;i++)ball(p,-1.82+i*.22,.99,-.67,.092,i%2?amber:'#e27842');
 crew(p);
-consolidate(p);return {p,flag}}
-export function island(scene){const p=group(scene);p.position.set(-3.62,0,-1.45);const stones=[[-.50,.03,.28,.74],[.34,.05,.22,.85],[.03,.25,-.26,.92],[-.82,-.04,-.39,.46],[.83,-.1,.61,.45],[1.1,-.2,.41,.29]];
-granitePile(p,stones);cyl(p,0,.75,-.24,.47,.55,.16,'#a29475');cyl(p,0,1.05,-.24,.31,.39,.53,cream);cyl(p,0,1.49,-.24,.26,.31,.37,red);cyl(p,0,1.82,-.24,.235,.26,.29,cream);
-box(p,.04,1,-.24+.35,.17,.29,.029,navy);box(p,.03,1.71,.007,.084,.12,.02,navy);cyl(p,0,2,-.24,.36,.34,.10,iron);cyl(p,0,2.23,-.24,.21,.21,.39,lit,8);for(let i=0;i<8;i++){const a=i*Math.PI/4;cyl(p,.215*Math.cos(a),2.23,-.24+.215*Math.sin(a),.019,.019,.41,iron,6);cyl(p,.33*Math.cos(a),2.10,-.24+.33*Math.sin(a),.012,.012,.2,iron,5)}
-const rail=ring(p,0,2.20,-.24,.33,.013,iron);rail.rotation.x=Math.PI/2;mesh(p,new T.ConeGeometry(.35,.27,8),red,0,2.55,-.24);cyl(p,0,2.73,-.24,.022,.036,.16,iron);
-consolidate(p);return p}
+consolidate(p);return {p,trimPennant,radar}}
