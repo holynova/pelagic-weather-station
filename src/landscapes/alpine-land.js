@@ -34,18 +34,36 @@ export const fb = (x, z) =>
   noise(x * 4.4, z * 4.4 + 7) * 0.14 +
   noise(x * 9.2, z * 9.2) * 0.07;
 export function triangles() {
+  let p = new Float32Array(2304),
+    c = new Float32Array(2304),
+    used = 0;
+  function place(v, tint) {
+    p[used] = v.x;
+    c[used++] = tint.r;
+    p[used] = v.y;
+    c[used++] = tint.g;
+    p[used] = v.z;
+    c[used++] = tint.b;
+  }
   return {
-    p: [],
-    c: [],
     tri(a, b, d, ca, cb = ca, cd = ca) {
-      this.p.push(a.x, a.y, a.z, b.x, b.y, b.z, d.x, d.y, d.z);
-      this.c.push(ca.r, ca.g, ca.b, cb.r, cb.g, cb.b, cd.r, cd.g, cd.b);
+      if (used + 9 > p.length) {
+        const pos = new Float32Array(p.length * 2),
+          col = new Float32Array(c.length * 2);
+        pos.set(p);
+        col.set(c);
+        p = pos;
+        c = col;
+      }
+      place(a, ca);
+      place(b, cb);
+      place(d, cd);
     },
     mesh(parent, options = {}) {
-      if (!this.p.length) return;
+      if (!used) return;
       const g = new T.BufferGeometry();
-      g.setAttribute('position', new T.Float32BufferAttribute(this.p, 3));
-      g.setAttribute('color', new T.Float32BufferAttribute(this.c, 3));
+      g.setAttribute('position', new T.BufferAttribute(p.slice(0, used), 3));
+      g.setAttribute('color', new T.BufferAttribute(c.slice(0, used), 3));
       g.computeVertexNormals();
       g.computeBoundingSphere();
       const m = new T.Mesh(
@@ -65,66 +83,88 @@ export function triangles() {
   };
 }
 export function terrain(root, height, tint, rock, n = 100) {
-  const p = [],
-    c = [],
-    idx = [],
+  const row = n + 1,
+    count = row * row,
     step = 10 / n;
+  const p = new Float32Array(count * 3),
+    c = new Float32Array(count * 3);
   for (let j = 0; j <= n; j++)
     for (let i = 0; i <= n; i++) {
-      let x = -5 + i * step,
-        z = -5 + j * step,
-        y = height(x, z),
-        s = tint(x, y, z);
-      p.push(x, y, z);
-      c.push(s.r, s.g, s.b);
+      const k = 3 * (j * row + i),
+        x = -5 + i * step,
+        z = -5 + j * step;
+      p[k] = x;
+      p[k + 1] = height(x, z);
+      p[k + 2] = z;
     }
-  for (let j = 0; j < n; j++)
-    for (let i = 0; i < n; i++) {
-      let a = j * (n + 1) + i,
-        b = a + 1,
-        d = a + n + 1;
-      idx.push(a, d, b, b, d, d + 1);
+  const idx = new (count > 65535 ? Uint32Array : Uint16Array)(n * n * 6);
+  let cursor = 0;
+  for (let j = 0; j <= n; j++)
+    for (let i = 0; i <= n; i++) {
+      const v = j * row + i,
+        k = v * 3;
+      const x0 = Math.max(i - 1, 0),
+        x1 = Math.min(i + 1, n),
+        z0 = Math.max(j - 1, 0),
+        z1 = Math.min(j + 1, n);
+      const dx = (p[3 * (j * row + x1) + 1] - p[3 * (j * row + x0) + 1]) / ((x1 - x0) * step);
+      const dz = (p[3 * (z1 * row + i) + 1] - p[3 * (z0 * row + i) + 1]) / ((z1 - z0) * step);
+      tint(p[k], p[k + 1], p[k + 2], dx, dz).toArray(c, k);
+      if (i < n && j < n) {
+        idx.set([v, v + row, v + 1, v + 1, v + row, v + row + 1], cursor);
+        cursor += 6;
+      }
     }
   const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(p, 3));
-  g.setAttribute('color', new T.Float32BufferAttribute(c, 3));
-  g.setIndex(idx);
+  g.setAttribute('position', new T.BufferAttribute(p, 3));
+  g.setAttribute('color', new T.BufferAttribute(c, 3));
+  g.setIndex(new T.BufferAttribute(idx, 1));
   g.computeVertexNormals();
   const surface = new T.Mesh(g, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.91 }));
-  surface.receiveShadow = true;
-  surface.castShadow = true;
+  surface.receiveShadow = surface.castShadow = true;
   root.add(surface);
-  const side = triangles(),
-    bands = 16;
-  for (let edge = 0; edge < 4; edge++) {
-    const sample = (i, j) => {
-      let t = -5 + (10 * i) / n,
-        x = [t, 5, -t, -5][edge],
-        z = [-5, t, 5, -t][edge],
-        top = height(x, z),
-        f = j / bands,
-        bed = Math.min(top, -0.05);
-      let y =
-        j === bands
-          ? top
-          : T.MathUtils.lerp(-1.1, bed, f) +
-            0.03 * Math.sin(x * 1.8 + z * 0.8 + j * 0.5) * Math.sin(Math.PI * f);
-      let vein = 0.85 + 0.2 * noise(t * 2.5, j * 0.93) + 0.1 * Math.sin(j * 3 + noise(t * 0.35, edge) * 2);
-      let s = rock.clone().multiplyScalar(vein * (0.49 + 0.51 * f));
-      if (j === bands) s.lerp(tint(x, top, z), 0.42);
-      return [v3(x, y, z), s];
-    };
-    for (let i = 0; i < n; i++)
-      for (let j = 0; j < bands; j++) {
-        const [a, ca] = sample(i, j),
-          [b, cb] = sample(i + 1, j),
-          [d, cd] = sample(i, j + 1),
-          [e, ce] = sample(i + 1, j + 1);
-        side.tri(a, d, b, ca, cd, cb);
-        side.tri(b, d, e, cb, cd, ce);
+  // Sample cut strata against the exact boundary vertices, including bedding planes
+  // above lake level. Layer height varies with its neighbour rather than stair-stepping.
+  const bands = 32,
+    sideP = [],
+    sideC = [],
+    sideIndex = [];
+  for (let edge = 0; edge < 4; edge++)
+    for (let i = 0; i <= n; i++) {
+      const vi = [i, i * row + n, n * row + n - i, (n - i) * row][edge] * 3,
+        top = p[vi + 1];
+      for (let j = 0; j <= bands; j++) {
+        const f = j / bands,
+          x = p[vi],
+          z = p[vi + 2],
+          t = i * step;
+        const bend = 0.044 * Math.sin(Math.PI * f) * Math.sin(t * 1.62 + edge * 0.93 + f * 5.4);
+        const y = -1.1 + (top + 1.1) * f + bend * Math.min(1, (top + 1.1) / 0.4);
+        const slip = 0.035 * Math.sin(x * 1.8 + z * 0.78) + 0.012 * noise(t * 3.5, f * 7.5);
+        const seam = 0.5 + 0.5 * Math.cos((y + slip) * 59);
+        const mineral = 0.71 + 0.21 * noise(t * 3.4, y * 9.6) + 0.2 * f - 0.1 * seam ** 5;
+        const sc = rock.clone().multiplyScalar(mineral);
+        if (j === bands) sc.lerp(new T.Color().fromArray(c, vi), 0.55);
+        const a = sideP.length / 3;
+        sideP.push(x, y, z);
+        sideC.push(sc.r, sc.g, sc.b);
+        if (i && j) {
+          const prev = a - bands - 1;
+          sideIndex.push(prev - 1, prev, a - 1, a - 1, prev, a);
+        }
       }
-  }
-  side.mesh(root);
+    }
+  const sg = new T.BufferGeometry();
+  sg.setAttribute('position', new T.Float32BufferAttribute(sideP, 3));
+  sg.setAttribute('color', new T.Float32BufferAttribute(sideC, 3));
+  sg.setIndex(sideIndex);
+  sg.computeVertexNormals();
+  const wall = new T.Mesh(
+    sg,
+    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, side: T.DoubleSide }),
+  );
+  wall.receiveShadow = true;
+  root.add(wall);
   return surface;
 }
 export function taper(batch, points, radii, bark, rnd, sides = 9, grain = 0.12) {
@@ -163,29 +203,47 @@ export function taper(batch, points, radii, bark, rnd, sides = 9, grain = 0.12) 
   }
 }
 export function pebble(batch, p, rx, ry, rz, base, rnd) {
-  let rings = [],
-    n = 7;
-  for (let j = 0; j < 3; j++) {
-    const rr = [0.85, 1, 0.56][j];
-    rings.push(
-      Array.from({ length: n }, (_, i) => {
-        const a = (2 * Math.PI * i) / n + j * 0.16;
-        return v3(
-          p.x + Math.cos(a) * rx * rr * (0.8 + 0.25 * rnd()),
-          p.y + ry * ([-0.24, 0.36, 0.83][j] + 0.17 * rnd()),
-          p.z + Math.sin(a) * rz * rr * (0.85 + 0.22 * rnd()),
-        );
-      }),
-    );
-  }
-  let top = v3(p.x, p.y + ry, p.z);
-  for (let i = 0; i < n; i++) {
-    let k = (i + 1) % n,
-      sc = base.clone().multiplyScalar(0.84 + 0.24 * rnd());
-    for (let j = 0; j < 2; j++) {
-      batch.tri(rings[j][i], rings[j + 1][i], rings[j][k], sc);
-      batch.tri(rings[j][k], rings[j + 1][i], rings[j + 1][k], sc);
+  // Slightly offset cross-sections describe a weathered stone with coherent
+  // fractures. Adjacent rings share the same azimuthal fault.
+  const n = 14,
+    rings = [],
+    bevels = [
+      [-0.27, 0.76],
+      [-0.09, 0.94],
+      [0.17, 1],
+      [0.42, 0.9],
+      [0.65, 0.75],
+      [0.83, 0.51],
+    ];
+  const angle = rnd() * Math.PI,
+    fault = Array.from({ length: n }, () => 0.83 + 0.24 * rnd());
+  const lift = Array.from({ length: n }, () => rnd() * 0.15 - 0.075);
+  const tilt = (rnd() - 0.5) * 0.31;
+  for (const [h, r] of bevels) {
+    const ring = [];
+    for (let i = 0; i < n; i++) {
+      const a = angle + (i * Math.PI * 2) / n + 0.035 * h;
+      const rr = r * fault[i] * (0.97 + 0.027 * Math.sin(i * 3 + h * 5));
+      ring.push(
+        v3(
+          p.x + rx * (Math.cos(a) * rr + tilt * h),
+          p.y + ry * (h + lift[i] * r),
+          p.z + rz * Math.sin(a) * rr,
+        ),
+      );
     }
-    batch.tri(rings[2][i], top, rings[2][k], sc);
+    rings.push(ring);
+  }
+  const top = v3(p.x + rx * tilt, p.y + ry * 0.92, p.z);
+  for (let i = 0; i < n; i++) {
+    const k = (i + 1) % n;
+    for (let j = 1; j < rings.length; j++) {
+      const shade = base
+        .clone()
+        .multiplyScalar(0.8 + (0.15 * j) / bevels.length + 0.13 * fault[i] + 0.04 * Math.sin(i * 1.7 + j));
+      batch.tri(rings[j - 1][i], rings[j][i], rings[j - 1][k], shade);
+      batch.tri(rings[j - 1][k], rings[j][i], rings[j][k], shade);
+    }
+    batch.tri(rings.at(-1)[i], top, rings.at(-1)[k], base);
   }
 }

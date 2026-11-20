@@ -6,12 +6,17 @@ varying float whitecap;
 varying vec3 waveNormal;
 void main() {
   materialPoint=position.xz;
-  pos=seaPoint(materialPoint,amp);
-  whitecap=seaSample(materialPoint).a;
+  vec4 swell=seaSample(materialPoint);
+  vec2 xz=materialPoint+swell.gb*(amp*seaEdge(materialPoint));
+  vec3 detail=windWave(xz,amp);
+  pos=vec3(xz.x,swell.r*amp+detail.x,xz.y);
+  whitecap=swell.a;
   const float d=.10;
   vec3 tx=seaPoint(materialPoint+vec2(d,0.),amp)-seaPoint(materialPoint-vec2(d,0.),amp);
   vec3 tz=seaPoint(materialPoint+vec2(0.,d),amp)-seaPoint(materialPoint-vec2(0.,d),amp);
-  waveNormal=normalize(cross(tz,tx));
+  vec3 norm=cross(tz,tx);
+  norm.xz-=norm.y*detail.yz;
+  waveNormal=normalize(norm);
   gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);
 }`;
 
@@ -122,10 +127,14 @@ void main(){
   float density=clamp(whitecap*1.28+wake+bow*.51,0.,1.);
   float cells=1.-smoothstep(.06,.44,lace.g+.12*fine.g);
   float pores=1.-smoothstep(.04,.36,fine.g);
+  // Bubbles have a sunlit surface and a shaded rim. The top mip averages the
+  // relief at full-tile distance; individual pockets emerge at deck level.
+  float pocket=texture2D(grain,warped*.84+vec2(.004,-.007)*time).a;
   float mat=smoothstep(.045,.68,density+(lace.r-.52)*.51+(fine.r-.50)*.24);
   float fraction=clamp(mat*(.20+.59*cells+.18*pores)+smoothstep(.50,1.,density)*(.27+.20*fine.r),0.,.96);
   vec3 bubbles=mix(vec3(.58,.73,.74),vec3(.96,.99,.95),lit*.67+.24)*(1.-.19*rain);
   bubbles=mix(bubbles,bubbles*vec3(1.28,.88,.65),sunset*.73);
+  bubbles*=.85+.23*pocket+.09*cells;
   color=mix(color,bubbles,fraction);
   color+=vec3(1.,.48,.12)*exp(-2.3*abs(hull.x+.35)-2.2*abs(abs(hull.y)-.8))*(.024+.065*rain)*fine.r;
   gl_FragColor=vec4(color,1.);

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {box,part,strut,line,steel,paintedTexture,randomStream,consolidate} from './shipyard.js';
+import {box,part,strut,line,steel,paintedTexture,randomStream,consolidate,turnedCylinder} from './shipyard.js';
 
 const ivory=steel('#ded4b0',.47,.22), bronze=steel('#a0824c',.31,.68), iron=steel('#273939',.41,.53), rubber=steel('#242e2e',.78,.04);
 const amber=new T.MeshStandardMaterial({color:'#ffdb95',emissive:'#ff9838',emissiveIntensity:2});
@@ -11,12 +11,12 @@ export function halo(parent,xyz,size,color='#ffd593'){
 }
 function ovalLamp(p){
  const point=new T.PointLight('#ffad56',.48,1.63,1.8);point.position.set(.27,1.48,.18);p.add(point);
- const bulb=part(p,new T.SphereGeometry(.023,12,8),amber,[.19,1.501,.40]);bulb.scale.y=.67;
+ const bulb=part(p,new T.SphereGeometry(.023,28,18),amber,[.19,1.501,.40]);bulb.scale.y=.67;
  halo(p,[.19,1.501,.40],.12);
 }
-function cylinder(p,xyz,r,h,m,n=24){return part(p,new T.CylinderGeometry(r,r,h,n),m,xyz)}
-function ellipse(p,xyz,scale,m){const a=part(p,new T.SphereGeometry(1,16,10),m,xyz);a.scale.set(...scale);return a}
-function ring(p,xyz,r,t,m){return part(p,new T.TorusGeometry(r,t,8,28),m,xyz)}
+function cylinder(p,xyz,r,h,m,n=24){return part(p,turnedCylinder(r,r,h,n===6?6:2*n),m,xyz)}
+function ellipse(p,xyz,scale,m){const a=part(p,new T.SphereGeometry(1,34,22),m,xyz);a.scale.set(...scale);return a}
+function ring(p,xyz,r,t,m){return part(p,new T.TorusGeometry(r,t,18,58),m,xyz)}
 function plate(text,sub,color='#254641'){
   const tex=paintedTexture(768,186,(c,w,h)=>{c.fillStyle=color;c.fillRect(0,0,w,h);c.strokeStyle='#baa779';c.lineWidth=4;c.strokeRect(7,7,w-14,h-14);c.textAlign='center';c.fillStyle='#f1dbaf';c.font='bold 80px "PingFang SC",sans-serif';c.fillText(text,w/2,96);c.font='26px monospace';c.fillText(sub,w/2,146);for(const x of [18,w-18])for(const y of [17,h-17]){c.fillStyle='#d5bb7f';c.beginPath();c.arc(x,y,4,0,7);c.fill()}});
   return new T.MeshStandardMaterial({map:tex,roughness:.46,metalness:.28});
@@ -46,7 +46,7 @@ export function wheelhouse(boat){
  box(p,[.32,1.344,.438],[.47,.035,.23],timber,.007);
  const map=part(p,new T.PlaneGeometry(.37,.18),new T.MeshStandardMaterial({map:chart}),[.32,1.365,.438]);map.rotation.x=-Math.PI/2;
  strut(p,[.11,1.36,.40],[.11,1.51,.40],.010,bronze);strut(p,[.11,1.51,.40],[.19,1.54,.40],.009,bronze);
- part(p,new T.ConeGeometry(.043,.046,16),bronze,[.19,1.53,.40]);
+ part(p,new T.ConeGeometry(.043,.046,36),bronze,[.19,1.53,.40]);
  ovalLamp(p);
  const sideX=[-.22,.14,.54,.93,1.305];
  for(const s of [-1,1]){
@@ -136,7 +136,7 @@ export function deckGear(boat){
  for(let i=0;i<3;i++){
    const x=-.72-i*.22,y=3.01-i*.18,z=.09+i*.027;
    const design=pennantColors[i],texture=paintedTexture(128,96,(c,w,h)=>{c.fillStyle=design[0];c.fillRect(0,0,w,h);c.fillStyle=design[1];if(i===0){c.fillRect(0,0,w/2,h/2);c.fillRect(w/2,h/2,w/2,h/2)}else if(i===1){c.fillRect(0,32,w,32)}else{c.fillRect(50,0,25,h);c.fillRect(0,36,w,20)}});
-   const flag=new T.PlaneGeometry(.19,.13,6,2);const pts=flag.attributes.position;for(let j=0;j<pts.count;j++)pts.setZ(j,.027*Math.sin(pts.getX(j)*32+i));flag.computeVertexNormals();const m=new T.MeshStandardMaterial({map:texture,side:T.DoubleSide,roughness:.9});const cloth=part(p,flag,m,[x,y,z]);cloth.rotation.z=.30;
+   const flag=new T.PlaneGeometry(.19,.13,15,5);const pts=flag.attributes.position;for(let j=0;j<pts.count;j++)pts.setZ(j,.027*Math.sin(pts.getX(j)*32+pts.getY(j)*7+i));flag.computeVertexNormals();const m=new T.MeshStandardMaterial({map:texture,side:T.DoubleSide,roughness:.9});const cloth=part(p,flag,m,[x,y,z]);cloth.rotation.z=.30;
  }
  consolidate(p);
 }

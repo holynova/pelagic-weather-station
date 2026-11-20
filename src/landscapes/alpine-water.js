@@ -3,7 +3,7 @@ import * as T from 'three';
 // Reflect the complete visible landscape with the same projection as the viewer.
 // The surface plane is transformed with the diorama, including any stage rotation.
 export function alpineWater(root, phase, level, relief) {
-  const target = new T.WebGLRenderTarget(512, 512, { type: T.HalfFloatType, depthBuffer: true });
+  const target = new T.WebGLRenderTarget(768, 768, { type: T.HalfFloatType, depthBuffer: true });
   const proj = new T.Matrix4(),
     plane = new T.Plane(),
     clip = new T.Vector4(),
@@ -32,8 +32,13 @@ export function alpineWater(root, phase, level, relief) {
     varying float waterDepth;
     attribute float bedDepth;
     uniform mat4 projected;
+    uniform float clock,ice;
     void main(){
-      vec4 w=modelMatrix*vec4(position,1.);
+      vec3 surface=position;
+      vec2 xz=vec2(position.x,-position.y);
+      float shelter=smoothstep(.015,.40,bedDepth);
+      surface.z+=(1.-ice)*shelter*(.004*sin(xz.x*1.86+xz.y*5.77+clock*.76)+.002*sin(xz.x*4.93-xz.y*3.18-clock*.84));
+      vec4 w=modelMatrix*vec4(surface,1.);
       coord=projected*w;
       place=vec2(position.x,-position.y);
       waterDepth=bedDepth;
@@ -72,7 +77,7 @@ export function alpineWater(root, phase, level, relief) {
       #include <colorspace_fragment>
     }`,
   });
-  const surface = new T.PlaneGeometry(10, 10, 88, 88),
+  const surface = new T.PlaneGeometry(10, 10, 176, 176),
     verts = surface.attributes.position;
   const depth = new Float32Array(verts.count);
   for (let i = 0; i < depth.length; i++)

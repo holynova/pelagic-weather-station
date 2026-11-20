@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const Y = V(0, 1, 0);
 const unitBox = new THREE.BoxGeometry();
-const unitBall = new THREE.SphereGeometry(1, 10, 7);
+const unitBall = new THREE.SphereGeometry(1, 20, 14);
 const quat = new THREE.Quaternion();
 function randomSource(seed) {
   return () => {
@@ -16,14 +17,14 @@ function tone(hex, factor) {
   return new THREE.Color(hex).multiplyScalar(factor);
 }
 function mineralTexture() {
-  const n = 128,
+  const n = 256,
     pixels = new Uint8Array(n * n * 4),
     rng = randomSource(597);
   const field = Array.from({ length: 16 * 16 }, rng);
   for (let y = 0; y < n; y++)
     for (let x = 0; x < n; x++) {
-      const a = x / 8,
-        b = y / 8,
+      const a = x / 16,
+        b = y / 16,
         u = Math.floor(a),
         v = Math.floor(b);
       const at = (i, j) => field[(i % 16) + (j % 16) * 16];
@@ -73,14 +74,22 @@ function workshop(group, materials) {
     batches.get(key).push(g);
   }
   function box(x, y, z, w, h, d, c, key = 'solid', ry = 0) {
+    // Shallow chamfers catch the overhead light on timber mullions and
+    // worn paving. Keep the sliced foundation square beneath the courtyard.
+    const radius = y > -0.015 ? Math.min(w, h, d) * 0.14 : 0;
+    const beveled =
+      radius > 0
+        ? new RoundedBoxGeometry(w, h, d, 1, Math.min(radius, key === 'stone' ? 0.013 : 0.007))
+        : null;
     piece(
       key,
-      unitBox,
+      beveled || unitBox,
       V(x, y, z),
-      V(w, h, d),
+      beveled ? V(1, 1, 1) : V(w, h, d),
       c?.isColor ? c : new THREE.Color(c),
       ry ? new THREE.Quaternion().setFromAxisAngle(Y, ry) : undefined,
     );
+    beveled?.dispose();
   }
   function rod(a, b, r0, r1, col, key = 'solid', sides = 7) {
     const dv = b.clone().sub(a),
@@ -180,7 +189,25 @@ function leafBlade(out, anchor, dx, dz, sy, size, col, maple = true) {
       w,
     ),
   );
-  for (let j = 0; j < ids.length; j++) out.tri(v, ids[j], ids[(j + 1) % ids.length]);
+  // Seven radial folds run up the lobes. The ribs rise off the paper-thin
+  // margins, catching light as the crown moves across the plaster wall.
+  const inner = shape.map(([u, w], i) => {
+    const f = 0.51,
+      pt = center.clone().lerp(
+        anchor
+          .clone()
+          .addScaledVector(side, u * size)
+          .addScaledVector(axis, w * size),
+        f,
+      );
+    pt.y += size * ((i % 2 ? 0.043 : -0.018) + 0.027 * w);
+    return out.vertex(pt, tone(col, (i % 2 ? 1.13 : 0.92) + 0.04 * w), 0.5 + u * f, 0.48 + (w - 0.48) * f);
+  });
+  for (let j = 0; j < ids.length; j++) {
+    const k = (j + 1) % ids.length;
+    out.tri(v, inner[j], inner[k]);
+    out.quad(inner[j], ids[j], ids[k], inner[k]);
+  }
 }
 
 export function buildCourtyard(root, phase) {
@@ -404,6 +431,7 @@ export function buildCourtyard(root, phase) {
   // The rear roof sweeps upward slightly at its gable ends. The wall cap uses the same
   // construction in miniature, running at right angles to the hall.
   function roof(isWall) {
+    const smoothEdge = (f) => Math.max(0, (f - 0.6) / 0.4) ** 2;
     const span = isWall ? 6.89 : 9.47,
       half = isWall ? 0.265 : 1.7,
       high = isWall ? 2.03 : 3.76,
@@ -426,16 +454,23 @@ export function buildCourtyard(root, phase) {
             pan = tone(rain ? '#59625e' : '#747b74', 0.8 + tileRng() * 0.38),
             cap = tone(rain ? '#454e4d' : '#626c69', 0.88 + tileRng() * 0.34);
           const tile = (center, wide, raise, bulge, color, snowy) => {
-            const strips = 6,
+            const strips = 12,
+              coursesAlong = 4,
               out = snowy ? frost : tiled,
               ids = [];
-            for (let end = 0; end < 2; end++) {
-              const v = (end ? v1 : v0) * s;
+            for (let ring = 0; ring <= coursesAlong; ring++) {
+              const end = ring / coursesAlong;
+              const v = (v0 + (v1 - v0) * end) * s;
               for (let k = 0; k <= strips; k++) {
                 const f = k / strips,
-                  u = center + (f - 0.5) * wide * (end ? 1 : 0.92),
+                  u = center + (f - 0.5) * wide * (0.92 + 0.08 * end),
                   arch = Math.sin(f * Math.PI) * bulge,
-                  y = height(u, v) + raise + arch + (end ? 0.006 : 0);
+                  // The fired tile twists a little from head to tail. The bottom
+                  // courses retain a raised, rounded clay rim beneath the glaze.
+                  cup =
+                    Math.sin(Math.PI * end) * wide * (0.017 + 0.021 * Math.cos(2 * Math.PI * f + i * 0.46)),
+                  lip = 0.01 * smoothEdge(end),
+                  y = height(u, v) + raise + arch + cup + lip;
                 ids.push(
                   out.vertex(
                     pt(u, y, v),
@@ -446,8 +481,11 @@ export function buildCourtyard(root, phase) {
                 );
               }
             }
-            for (let k = 0; k < strips; k++)
-              out.quad(ids[k], ids[k + 1], ids[k + strips + 2], ids[k + strips + 1]);
+            for (let ring = 0; ring < coursesAlong; ring++)
+              for (let k = 0; k < strips; k++) {
+                const a = ring * (strips + 1) + k;
+                out.quad(ids[a], ids[a + 1], ids[a + strips + 2], ids[a + strips + 1]);
+              }
           };
           tile(u0 + step * 0.5, step * 1.04, 0.009, -step * 0.09, pan, false);
           tile(u0, step * 0.54, 0.019, step * 0.21, cap, false);
@@ -465,11 +503,11 @@ export function buildCourtyard(root, phase) {
           end = center.clone();
         if (isWall) end.x += s * 0.026;
         else end.z += s * 0.026;
-        rod(center, end, step * 0.254, step * 0.254, '#59615e', 'clay', 10);
+        rod(center, end, step * 0.254, step * 0.254, '#59615e', 'clay', 28);
         const end2 = end.clone();
         if (isWall) end2.x += s * 0.004;
         else end2.z += s * 0.004;
-        rod(end, end2, step * 0.16, step * 0.16, '#434c49', 'clay', 9);
+        rod(end, end2, step * 0.16, step * 0.16, '#434c49', 'clay', 24);
       }
     for (let i = 0; i < cols; i++) {
       const a = -span / 2 + i * step,
@@ -568,9 +606,7 @@ export function buildCourtyard(root, phase) {
           q = radial(r, b, y);
         return [p.clone().lerp(q, e), q.clone().lerp(p, e)];
       }
-      const top = layer(outer, hi),
-        bt = layer(outer, lo),
-        it = layer(inner, hi - 0.005),
+      const bt = layer(outer, lo),
         ib = layer(inner, lo);
       const face = (p, q, r, s, k) =>
         well.quad(
@@ -579,10 +615,21 @@ export function buildCourtyard(root, phase) {
           well.vertex(r, tone(c, k), 1, 1),
           well.vertex(s, tone(c, k), 0, 1),
         );
-      face(bt[0], bt[1], top[1], top[0], 0.88);
-      face(top[0], top[1], it[1], it[0], 1.12);
-      face(it[0], it[1], ib[1], ib[0], 0.68);
-      face(top[0], it[0], ib[0], bt[0], 0.85);
+      const bevel = lo > 0.5 ? 0.028 : 0.012;
+      const curb = layer(outer, hi - bevel),
+        shoulder = layer(outer - bevel, hi);
+      const rim = layer(inner + bevel, hi - 0.005),
+        throat = layer(inner, hi - bevel - 0.006);
+      face(bt[0], bt[1], curb[1], curb[0], 0.88);
+      face(curb[0], curb[1], shoulder[1], shoulder[0], 1.03);
+      face(shoulder[0], shoulder[1], rim[1], rim[0], 1.12);
+      face(rim[0], rim[1], throat[1], throat[0], 0.91);
+      face(throat[0], throat[1], ib[1], ib[0], 0.68);
+      for (const end of [0, 1]) {
+        const rimSection = [bt[end], curb[end], shoulder[end], rim[end], throat[end], ib[end]];
+        const ids = rimSection.map((point) => well.vertex(point, tone(c, 0.85), 0, 0));
+        for (let k = 1; k < ids.length - 1; k++) well.tri(ids[0], ids[k], ids[k + 1]);
+      }
     }
   }
   wellCourse(0.72, 0.42, 0.02, 0.145, '#a4a495');
@@ -772,8 +819,8 @@ export function buildCourtyard(root, phase) {
         transparent: true,
         opacity: 0.84,
       }),
-      gDrop = new THREE.SphereGeometry(1, 6, 5);
-    const rippleGeo = new THREE.RingGeometry(0.9, 1, 29);
+      gDrop = new THREE.SphereGeometry(1, 16, 10);
+    const rippleGeo = new THREE.RingGeometry(0.9, 1, 64);
     rippleGeo.rotateX(-Math.PI / 2);
     for (let site = 0; site < 3; site++) {
       const x = [-3.38, 0.24, 3.27][site],

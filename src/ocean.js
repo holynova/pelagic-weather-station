@@ -2,6 +2,7 @@ import * as T from 'three';
 import { seaTexture, capillaryTexture } from './sea-texture.js';
 import { SECTION_DEPTH, EXTERIOR, SUBMERGED, SEA_WIDTH } from './depths.js';
 import { spectralGLSL } from './spectral-sea.js';
+import { shortWaveGLSL } from './sea-ripples.js';
 import { surfaceVertex, surfaceFragment } from './open-water.js';
 const HALF = SEA_WIDTH / 2;
 const header = `
@@ -10,7 +11,7 @@ uniform vec3 deep,litWater,foam,sun;
 uniform sampler2D grain;
 varying vec3 pos;
 `;
-const vert = header + spectralGLSL + surfaceVertex;
+const vert = header + spectralGLSL + shortWaveGLSL + surfaceVertex;
 const frag = header + surfaceFragment;
 export function ocean(scene, field, reflection) {
   const uniforms = {
@@ -30,7 +31,7 @@ export function ocean(scene, field, reflection) {
     foam: { value: new T.Color('#dae8e6') },
     sun: { value: new T.Color('#d3e2df') },
   };
-  const grid = 232,
+  const grid = 480,
     top = new T.PlaneGeometry(SEA_WIDTH, SEA_WIDTH, grid, grid);
   top.rotateX(-Math.PI / 2);
   const surface = new T.Mesh(
@@ -67,9 +68,10 @@ export function ocean(scene, field, reflection) {
       vertexShader:
         header +
         spectralGLSL +
+        shortWaveGLSL +
         `
  varying float edgeHeight; varying float edgeFoam;
- void main(){pos=position;vec4 f=seaSample(pos.xz);edgeHeight=f.r*amp;edgeFoam=f.a;if(pos.y>-.1)pos.y=edgeHeight;gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);}`,
+ void main(){pos=position;vec4 f=seaSample(pos.xz);edgeHeight=f.r*amp+windWave(pos.xz,amp).x;edgeFoam=f.a;if(pos.y>-.1)pos.y=edgeHeight;gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);}`,
       fragmentShader:
         header +
         `

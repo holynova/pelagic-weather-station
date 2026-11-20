@@ -88,12 +88,14 @@ export function stage(host, id) {
   orbit.minPolarAngle = 0.18;
   orbit.maxPolarAngle = 1.41;
   orbit.minZoom = 0.8;
-  orbit.maxZoom = 5;
+  orbit.maxZoom = 9;
   orbit.update();
   const hemi = new T.HemisphereLight(0xf0f6ff, 0x8c8070, 1.52);
   scene.add(hemi);
   const sun = new T.DirectionalLight(0xffeed4, 2.6);
   sun.castShadow = true;
+  sun.shadow.autoUpdate = false;
+  let shadowTime = -Infinity;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -8.2, right: 8.2, top: 8.2, bottom: -8.2, near: 0.1, far: 46 });
   sun.shadow.normalBias = 0.021;
@@ -164,7 +166,8 @@ export function stage(host, id) {
   function setView(close, immediate = false) {
     detail = close;
     const target = close ? new T.Vector3(...asset.focus) : center.clone();
-    goal = { target, zoom: close ? (host.clientWidth < 760 ? 2.05 : 2.12) : 1 };
+    const inspectionZoom = { lake: 3, pine: 3.4, court: 3.2, dunes: 3.3, tide: 3.8, rice: 4.1 };
+    goal = { target, zoom: close ? inspectionZoom[id] : 1 };
     if (immediate) {
       cam.position.add(target.clone().sub(orbit.target));
       orbit.target.copy(target);
@@ -196,6 +199,13 @@ export function stage(host, id) {
     }
     orbit.update();
     needle.setAttribute('transform', 'rotate(' + (-orbit.getAzimuthalAngle() * 180) / Math.PI + ' 32 32)');
+    // The light and its orthographic shadow projection stay fixed during orbit.
+    // Static relief reuses its depth map; foliage and floes refresh as they move.
+    const movingShadow = id === 'pine' || id === 'court' || id === 'rice' || id === 'lake';
+    if (shadowTime === -Infinity || (movingShadow && age - shadowTime >= 1 / 24)) {
+      sun.shadow.needsUpdate = true;
+      shadowTime = age;
+    }
     renderer.render(scene, cam);
   }
   document.addEventListener('visibilitychange', () => {
@@ -236,6 +246,7 @@ export function stage(host, id) {
       hemi.groundColor.set(dim ? '#464d63' : '#9b8b75');
       hemi.intensity = dim ? 0.65 : 1.51;
       age = 0;
+      shadowTime = -Infinity;
       if (detail) setView(true);
       asset.update?.(0, 0);
     },

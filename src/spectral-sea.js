@@ -1,4 +1,5 @@
 import { DataTexture, RGBAFormat, HalfFloatType, LinearFilter, RepeatWrapping, DataUtils } from 'three';
+import { shortWaveHeight } from './sea-ripples.js';
 import { SEA_WIDTH, METRES } from './depths.js';
 
 // Distances are in scene units (4 m). The period exceeds the whole displayed cutaway.
@@ -224,7 +225,9 @@ export function createSpectralSea() {
     frame.texture.needsUpdate = true;
   }
 
+  let detailTime = 0;
   function update(t, amp) {
+    detailTime = t;
     amplitude = amp;
     const newTick = Math.floor(t / TICK);
     if (newTick !== tick) {
@@ -332,7 +335,7 @@ export function createSpectralSea() {
       u -= step * su;
       v -= step * sv;
     }
-    return amplitude * sample(u, v, 0);
+    return amplitude * sample(u, v, 0) + shortWaveHeight(x,z,detailTime,amplitude);
   }
   update(0, 1);
   return { uniforms, update, heightAt };

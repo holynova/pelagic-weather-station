@@ -4,7 +4,7 @@ import {randomStream} from './shipyard.js';
 // Pre-bake periodic turbulence and foam cell borders so the water needs
 // only a handful of filtered texture reads per fragment at runtime.
 export function seaTexture(){
-  const size=512, rng=randomStream(7157), count=32;
+  const size=1024, rng=randomStream(7157), count=32;
   const field=Float32Array.from({length:count*count},rng);
   const at=(x,y)=>field[(x&31)+((y&31)*32)];
   function noise(x,y){
@@ -26,7 +26,7 @@ export function seaTexture(){
       if(d<near){second=near;near=d}else if(d<second)second=d;
     }
     const edge=Math.sqrt(second)-Math.sqrt(near),idx=(y*size+x)*4;
-    p[idx]=n*255;p[idx+1]=Math.min(255,edge*475);p[idx+2]=noise(u*64+5,v*64+9)*255;p[idx+3]=255;
+    p[idx]=n*255;p[idx+1]=Math.min(255,edge*475);p[idx+2]=noise(u*64+5,v*64+9)*255;p[idx+3]=Math.round(255*Math.sqrt(Math.max(0.,1.-near*2.5)));
   }
   const tex=new T.DataTexture(p,size,size,T.RGBAFormat);
   tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipmapLinearFilter;tex.generateMipmaps=true;tex.anisotropy=4;tex.needsUpdate=true;return tex;
@@ -36,18 +36,18 @@ export function seaTexture(){
 // Integer wave vectors make the tile continuous. Mip filtering integrates the
 // smaller facets when the entire 80-metre square is visible.
 export function capillaryTexture(){
-  const n=256, count=n*n, rng=randomStream(9183);
+  const n=512, count=n*n, rng=randomStream(9183);
   const sx=new Float32Array(count),sz=new Float32Array(count);
-  for(let j=0;j<64;j++){
+  for(let j=0;j<88;j++){
     const angle=(rng()-.5)*(j%5===0?2.8:1.35);
-    const k=2+Math.pow(rng(),1.6)*38;
+    const k=2+Math.pow(rng(),1.6)*56;
     const kx=Math.max(1,Math.round(k*Math.cos(angle))),kz=Math.round(k*Math.sin(angle));
     const len=Math.hypot(kx,kz),weight=(.76+rng()*.55)/Math.pow(len,.38);
     const shift=rng()*Math.PI*2;
     const cos=new Float32Array(n);
     for(let i=0;i<n;i++)cos[i]=Math.cos(2*Math.PI*i/n+shift);
     for(let y=0;y<n;y++)for(let x=0;x<n;x++){
-      const v=cos[(x*kx+y*kz)&255]*weight,k=y*n+x;sx[k]+=v*kx/len;sz[k]+=v*kz/len;
+      const v=cos[(x*kx+y*kz)&(n-1)]*weight,k=y*n+x;sx[k]+=v*kx/len;sz[k]+=v*kz/len;
     }
   }
   let energy=0;for(let i=0;i<count;i++)energy+=sx[i]*sx[i]+sz[i]*sz[i];

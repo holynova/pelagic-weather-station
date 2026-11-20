@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sandGrainTexture } from './sand-grain.js';
 import {
   randomSequence,
   surface,
@@ -14,13 +15,54 @@ import {
 const TAU = Math.PI * 2;
 
 function crest(x) {
-  return 0.24 + 0.22 * x + 0.94 * Math.sin(x * 0.54 + 0.23) + 0.11 * Math.sin(1.31 * x - 0.2);
+  return (
+    0.24 +
+    0.22 * x +
+    0.94 * Math.sin(x * 0.54 + 0.23) +
+    0.11 * Math.sin(1.31 * x - 0.2) +
+    0.031 * Math.sin(4.4 * x + Math.sin(1.7 * x)) +
+    0.009 * Math.cos(9.2 * x)
+  );
 }
 
 // A long convex windward slope joins a short lee slope at the brink.
 function drift(d, windward, lee) {
   const q = d / (d < 0 ? windward : lee);
-  return Math.exp(-Math.abs(q) - 0.24 * q * q);
+  const profile = d < 0 ? Math.abs(q) ** 1.26 : 0.84 * q;
+  return Math.exp(-profile - 0.24 * q * q);
+}
+
+// Broad wind ripples rise to an asymmetric lip and separate on the lee side.
+// Two intersecting trains fade into each other along the ridge, creating forked ripples.
+function windRelief(x, z, d) {
+  const a =
+    TAU *
+    (z * 3.76 -
+      x * 0.98 +
+      0.46 * Math.sin(x * 1.28 + z * 0.54) +
+      0.19 * Math.sin(x * 0.84 - z * 2.41) +
+      0.093 * Math.sin(x * 4.1 + z));
+  const b =
+    TAU * (z * 3.16 - x * 0.88 + 0.3 * Math.sin(x * 1.63 + z * 0.76) + 0.24 * Math.sin(x * 0.58 - z * 1.93));
+  const mix = THREE.MathUtils.smoothstep(
+    Math.sin(x * 1.46 + z * 0.4) + 0.68 * Math.sin(x * 0.66 - z * 1.38),
+    -0.34,
+    0.44,
+  );
+  const ribs = THREE.MathUtils.lerp(
+    Math.sin(a) + 0.24 * Math.sin(2 * a + 0.7),
+    Math.sin(b) + 0.2 * Math.sin(2 * b + 0.81),
+    mix,
+  );
+  const lee = THREE.MathUtils.smoothstep(d, 0, 0.35) * (1 - THREE.MathUtils.smoothstep(d, 0.65, 2.2));
+  const run = 15 * x - 1.7 * d + 1.4 * Math.sin(x * 2.3 + z * 0.66) + 0.54 * Math.sin(x * 6);
+  const chute =
+    Math.max(0, Math.cos(run)) ** 3 *
+    THREE.MathUtils.smoothstep(Math.cos(2.2 * x + z * 0.9) + 0.5 * Math.sin(6.1 * x), -0.22, 0.8);
+  const packet =
+    0.67 +
+    0.33 * THREE.MathUtils.smoothstep(Math.sin(x * 1.66 - z * 0.84) + 0.48 * Math.sin(z * 2.7), -0.7, 0.73);
+  return 0.012 * ribs * packet * (1 - 0.85 * lee) - 0.023 * chute * lee;
 }
 
 function elevation(x, z) {
@@ -39,6 +81,7 @@ function elevation(x, z) {
     far +
     front +
     spur +
+    windRelief(x, z, d) +
     0.09 * Math.sin(x * 0.64 - z * 0.83) +
     0.05 * Math.cos(z * 0.97 + x * 0.4)
   );
@@ -53,8 +96,11 @@ const tones = [
 
 function sandMaterial(time, phase) {
   const mat = standard({ roughness: 0.94 });
+  const grains = sandGrainTexture();
+  mat.addEventListener('dispose', () => grains.dispose());
   mat.onBeforeCompile = (s) => {
     s.uniforms.sandClock = time;
+    s.uniforms.sandGrain = { value: grains };
     s.uniforms.noonHeat = { value: phase === 1 ? 1 : 0 };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 sandPos;');
     s.vertexShader = s.vertexShader.replace(
@@ -63,7 +109,7 @@ function sandMaterial(time, phase) {
     );
     s.fragmentShader = s.fragmentShader.replace(
       '#include <common>',
-      '#include <common>\nvarying vec3 sandPos; uniform float sandClock, noonHeat;',
+      '#include <common>\nvarying vec3 sandPos; uniform float sandClock, noonHeat; uniform sampler2D sandGrain;',
     );
     s.fragmentShader = s.fragmentShader.replace(
       '#include <color_fragment>',
@@ -73,6 +119,7 @@ function sandMaterial(time, phase) {
       vec2 wavering = vec2(sin(p.x*5.4+p.y*9.3+sandClock*2.9),sin(p.x*7.8-p.y*5.9-sandClock*1.9));
       p += .012*noonHeat*wavering*(.55+.45*sin(p.y*2.1+sandClock*.47));
       float c = .24 + .22*p.x + .94*sin(.54*p.x+.23) + .11*sin(1.31*p.x-.2);
+      c+=.031*sin(4.4*p.x+sin(1.7*p.x))+.009*cos(9.2*p.x);
       float lee = smoothstep(0.,.35,p.y-c) * (1.-smoothstep(.65,2.2,p.y-c));
       float wrinkle = p.y*3.76 - p.x*.98 + .46*sin(p.x*1.28+p.y*.54)
                       + .19*sin(p.x*.84-p.y*2.41) + .093*sin(p.x*4.1+p.y);
@@ -90,11 +137,26 @@ function sandMaterial(time, phase) {
       float tracks = lobe * smoothstep(-.22,.8,cos(2.2*p.x+p.y*.9)+.5*sin(6.1*p.x));
       float grain = fract(sin(dot(floor(p*155.),vec2(12.9898,78.233)))*43758.545);
       float grainFade = 1.-smoothstep(.15,1.7,max(fwidth(p.x),fwidth(p.y))*120.);
-      float sandRelief = .0175*pattern*(1.-.85*lee) - .022*tracks*lee;
-      diffuseColor.rgb *= 1.+.102*pattern*(1.-.82*lee) - .085*lee*tracks + (grain-.5)*.095*grainFade;
+      // The large ripples and slip channels are already displaced on the mesh.
+      float capillary = sin(ph*2.88+.71*sin(p.x*7.+p.y*3.6));
+      float tinyFade = 1.-smoothstep(.5,2.,fwidth(ph*2.88));
+      float sandRelief = .0038*pattern*(1.-.85*lee) + .0014*capillary*tinyFade;
+      float mica = smoothstep(.992,.999,grain)*grainFade;
+      diffuseColor.rgb *= 1.+.052*pattern*(1.-.82*lee) - .085*lee*tracks + (grain-.5)*.095*grainFade;
+      vec2 mineralCell=floor(p*71.);
+      float mineral=fract(sin(dot(mineralCell,vec2(93.83,52.37)))*32719.13);
+      float speckle=(mineral-.5)*(1.-smoothstep(.4,1.6,max(fwidth(p.x),fwidth(p.y))*71.));
+      diffuseColor.rgb*=vec3(1.)+speckle*vec3(.085,.126,.162);
+      vec4 grains=texture2D(sandGrain,mat2(.957,.29,-.29,.957)*p*1.14);
+      vec4 fines=texture2D(sandGrain,p*3.15+vec2(.27,.52));
+      float quartz=(grains.b-.51)*.19+(fines.b-.51)*.075;
+      diffuseColor.rgb*=1.+quartz*vec3(.85,1.04,1.33);
+      float banding=.48*sin(.78*p.x-.53*p.y+.43*sin(p.x*1.3+p.y))+
+        .31*sin(2.7*p.x+1.61*p.y+.91*cos(p.y*.66))+.21*sin(6.8*p.x-3.85*p.y);
+      diffuseColor.rgb*=1.+clamp(banding,-.6,.6)*vec3(.045,.074,.117);
       float pulse = .5+.5*cos(sandClock*.64-p.y*2.);
       float sandfall = lee * tracks * smoothstep(.77,.99,pulse);
-      diffuseColor.rgb += .022*sandfall;
+      diffuseColor.rgb += .022*sandfall + vec3(.095,.069,.032)*mica;
     `,
     );
     // The ripple side facing the sun should move when the solar angle changes.
@@ -105,7 +167,9 @@ function sandMaterial(time, phase) {
       vec3 acrossX = cross(sy, normal), acrossY = cross(normal, sx);
       float det = dot(sx, acrossX);
       vec3 grad = dFdx(sandRelief)*acrossX+dFdy(sandRelief)*acrossY;
-      normal = normalize(abs(det)*normal - sign(det)*grad);
+      vec2 grainSlope=mat2(.957,-.29,.29,.957)*(grains.rg-.5)*.125+(fines.rg-.5)*.047;
+      float dhx=dot(grainSlope,dFdx(p)),dhy=dot(grainSlope,dFdy(p));
+      normal = normalize(abs(det)*normal - sign(det)*(grad+dhx*acrossX+dhy*acrossY));
     `,
     );
   };
@@ -173,8 +237,8 @@ export function buildDunes(root, phase) {
   const [sand, highlight, shadow] = tones[phase].map(color);
   const temp = new THREE.Color();
   // Rows run along the brink, preserving the sharp lip between both dune faces.
-  const n = 116,
-    intervals = 77;
+  const n = 256,
+    intervals = 172;
   let prev;
   const left = [],
     right = [],

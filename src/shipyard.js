@@ -22,7 +22,7 @@ export function steel(color, roughness = .5, metalness = .28) {
 }
 
 export function box(parent, xyz, size, material, bevel = 0) {
-  const geo = bevel ? new RoundedBoxGeometry(...size, 2, bevel) : new T.BoxGeometry(...size);
+  const geo = bevel ? new RoundedBoxGeometry(...size, 5, Math.min(bevel, Math.min(...size) * .46)) : new T.BoxGeometry(...size);
   return part(parent, geo, material, xyz);
 }
 
@@ -35,15 +35,40 @@ export function part(parent, geometry, material, xyz = [0,0,0]) {
 
 export function strut(parent, a, b, radius, material, segments = 10) {
   const from = new T.Vector3(...a), to = new T.Vector3(...b), dir = to.clone().sub(from);
-  const m = part(parent, new T.CylinderGeometry(radius, radius, dir.length(), segments), material);
+  const m = part(parent, turnedCylinder(radius, radius, dir.length(), segments * 2), material);
   m.position.addVectors(from,to).multiplyScalar(.5);
   m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0), dir.normalize());
   return m;
 }
 
+// Rolled edges catch a line of light on painted rails, cleats and drums.
+export function turnedCylinder(top, bottom, height, sides) {
+  const lip = Math.min(height * .15, Math.min(top, bottom) * .15);
+  const y = height / 2;
+  const profile = [[0,-y],[bottom-lip,-y],[bottom-lip*.32,-y+lip*.22],
+    [bottom,-y+lip],[top,y-lip],[top-lip*.32,y-lip*.22],[top-lip,y],[0,y]];
+  return new T.LatheGeometry(profile.map(([r,h]) => new T.Vector2(r,h)), sides);
+}
+
+export function tubeAlong(curve, resolution, radius, laid = false) {
+  const sides = 12;
+  const rows = laid ? Math.min(220, Math.max(resolution * 2, Math.ceil(curve.getLength() / (radius * 1.7)))) : resolution * 2;
+  const geometry = new T.TubeGeometry(curve, rows, radius, sides, false);
+  if (!laid) return geometry;
+  const pos = geometry.attributes.position, normal = geometry.attributes.normal;
+  const turns = Math.min(rows/8, curve.getLength()/(radius*8));
+  // A three-strand lay changes the silhouette, including at glancing angles.
+  for(let i=0;i<=rows;i++)for(let j=0;j<=sides;j++){
+    const k=i*(sides+1)+j, angle=2*Math.PI*(3*j/sides-turns*i/rows);
+    const inset=radius*(.064*Math.cos(angle)-.025*Math.cos(2*angle));
+    pos.setXYZ(k,pos.getX(k)+normal.getX(k)*inset,pos.getY(k)+normal.getY(k)*inset,pos.getZ(k)+normal.getZ(k)*inset);
+  }
+  geometry.computeVertexNormals();return geometry;
+}
+
 export function line(parent, coords, radius, material, resolution = 22) {
   const curve = new T.CatmullRomCurve3(coords.map(p=>new T.Vector3(...p)));
-  return part(parent,new T.TubeGeometry(curve,resolution,radius,5,false),material);
+  return part(parent,tubeAlong(curve,resolution,radius,material.roughness>.68&&radius>.005),material);
 }
 
 export function consolidate(parent) {
@@ -51,7 +76,7 @@ export function consolidate(parent) {
   for (const child of [...parent.children]) {
     if (!child.isMesh || Array.isArray(child.material)) continue;
     child.updateMatrix();
-    const geo = child.geometry.index ? child.geometry.toNonIndexed() : child.geometry.clone();
+    const geo = child.geometry.clone();
     geo.applyMatrix4(child.matrix);
     // Every batch has a consistent set of vertex attributes.
     if (!geo.attributes.uv) geo.setAttribute('uv', new T.BufferAttribute(new Float32Array(geo.attributes.position.count*2),2));
@@ -62,6 +87,16 @@ export function consolidate(parent) {
     child.geometry.dispose();
   }
   for (const [material, geometries] of batches) {
+    // Keep the lofts and tubes indexed when batching. An index on only the
+    // unindexed pieces is cheaper than expanding each rounded rail into six vertices per quad.
+    if (geometries.some(g => g.index)) {
+      for(const g of geometries)if(!g.index){
+        const length=g.attributes.position.count;
+        const ids=length>65535?new Uint32Array(length):new Uint16Array(length);
+        for(let j=0;j<length;j++)ids[j]=j;
+        g.setIndex(new T.BufferAttribute(ids,1));
+      }
+    }
     const combined = mergeGeometries(geometries);
     parent.add(new T.Mesh(combined,material));
     geometries.forEach(g=>g.dispose());
@@ -134,7 +169,11 @@ export function loftHull(p) {
   const topY=.54, bottomY=-.69;
   function section(t,v,side) {
     const f=frame(t),l=profile.getPoint(v);
-    return [f.x,T.MathUtils.lerp(bottomY,topY,l.x)+f.z*(.58+.42*l.x),side*f.y*l.y];
+    const belt = Math.sin(Math.PI*l.x) ** 2;
+    const plateCourse=Math.pow(.5+.5*Math.cos(2*Math.PI*(4.55*l.x+.19*t)), 12);
+    // Slight welded strakes and the belly of each plate sit in the hull loft.
+    const gauge=belt*(.0075*plateCourse+.002*Math.sin(34*t+2*l.x)*Math.sin(18*l.x));
+    return [f.x,T.MathUtils.lerp(bottomY,topY,l.x)+f.z*(.58+.42*l.x),side*(f.y*l.y+gauge)];
   }
   function surface(rows,cols,point,textureUV,material){
     const xyz=[],uv=[],idx=[];
@@ -148,11 +187,11 @@ export function loftHull(p) {
   const rim=steel('#847460',.4,.46);
   for(const side of [-1,1]){
     const texture=hullSkin(side<0), material=new T.MeshStandardMaterial({map:texture,bumpMap:texture,bumpScale:.006,roughness:.42,metalness:.26});
-    surface(16,70,(t,v)=>section(t,v,side),(t,v)=>[(frame(t).x+2.08)/4.33,profile.getPoint(v).x],material);
+    surface(44,170,(t,v)=>section(t,v,side),(t,v)=>[(frame(t).x+2.08)/4.33,profile.getPoint(v).x],material);
     line(p,Array.from({length:28},(_,i)=>section(i/27,1,side)),.028,rim,60);
     for(const end of [0,1]){
-      surface(8,2,(t,v)=>{const a=section(end,v,side);return [a[0],a[1],a[2]*t]},(t,v)=>[t*.12,profile.getPoint(v).x],material);
+      surface(20,5,(t,v)=>{const a=section(end,v,side);return [a[0],a[1],a[2]*t]},(t,v)=>[t*.12,profile.getPoint(v).x],material);
     }
   }
-  surface(3,70,(t,v)=>{const a=section(t,1,1);return [a[0],a[1],a[2]*(2*v-1)]},(t,v)=>{const a=section(t,1,1);return [(a[0]+2.08)/4.33,.5+(v-.5)*a[2]/.915]},deckMaterial);
+  surface(28,170,(t,v)=>{const a=section(t,1,1),lateral=2*v-1;return [a[0],a[1]+.022*(1-lateral*lateral)*Math.sin(t*Math.PI),a[2]*lateral]},(t,v)=>{const a=section(t,1,1);return [(a[0]+2.08)/4.33,.5+(v-.5)*a[2]/.915]},deckMaterial);
 }

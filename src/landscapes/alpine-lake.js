@@ -76,7 +76,7 @@ function relief(x, z) {
     const ox = qx - a[0],
       oz = qz - a[1],
       u = clamp((ox * dx + oz * dz) * inv);
-    peak = Math.max(peak, a[2] + dh * u - Math.hypot(ox - dx * u, oz - dz * u) * slope);
+    peak = Math.max(peak, a[2] + dh * u - Math.sqrt((ox - dx * u) ** 2 + (oz - dz * u) ** 2) * slope);
   }
   const high = smooth(0.52, 2.5, peak);
   // Directional fissures break the faces into buttresses and narrow, branching couloirs.
@@ -85,7 +85,9 @@ function relief(x, z) {
   const broken =
     0.22 * (1 - Math.abs(noise(qx * 3.5 + qz * 0.75, qz * 2.7) * 2 - 1)) +
     0.105 * (fb(qx * 6.2, qz * 5.2) - 0.46);
-  const erosion = high * (0.48 * groove ** 3 + broken);
+  const bedding = Math.sin(qx * 13.8 - qz * 7.1 + peak * 11.4 + warp * 3.1);
+  const chip = Math.pow(0.5 + 0.5 * bedding, 7) * (0.024 + 0.037 * noise(qx * 5, qz * 5));
+  const erosion = high * (0.48 * groove ** 3 + broken + chip);
   const apron = (fb(x * 1.2 - 6, z * 1.2 + 13) - 0.49) * 0.32;
   return Math.max(-0.77, peak - 0.09 - erosion + apron + (warp - 0.5) * 0.36);
 }
@@ -117,22 +119,52 @@ function tree(batch, x, y, z, h, phase, rnd, larch) {
         ex = Math.cos(angle),
         ez = Math.sin(angle),
         width = rr * 0.52;
-      const shoulder = v3(ax + ex * rr * 0.31, center + rise * 0.59, z + ez * rr * 0.31),
-        tip = v3(ax + ex * rr, center - rise * (0.07 + 0.22 * rnd()), z + ez * rr),
-        left = v3(ax + ex * rr * 0.5 - ez * width, center + 0.014 * h, z + ez * rr * 0.5 + ex * width),
-        right = v3(ax + ex * rr * 0.5 + ez * width, center + 0.014 * h, z + ez * rr * 0.5 - ex * width),
+      const tip = v3(ax + ex * rr, center - rise * (0.07 + 0.22 * rnd()), z + ez * rr),
         shade = base.clone().multiplyScalar(0.81 + 0.25 * rnd() + 0.14 * f),
         upper = shade.clone().multiplyScalar(1.15);
-      batch.tri(left, shoulder, tip, shade, upper, shade);
-      batch.tri(tip, shoulder, right, shade, upper, shade);
-      batch.tri(left, v3(ax, center + rise, z), right, shade, upper, shade);
-      if (phase === 3 || (phase === 0 && y > 1.18 && rnd() > 0.74)) {
-        const a = left.clone().lerp(shoulder, 0.29),
-          b = tip.clone().lerp(shoulder, 0.35),
-          c = right.clone().lerp(shoulder, 0.29);
-        shoulder.y += 0.008 * h;
-        batch.tri(a, shoulder, b, frost);
-        batch.tri(b, shoulder, c, frost);
+      const root = v3(ax, center + rise, z),
+        tipShade = shade.clone().multiplyScalar(0.92);
+      let previous;
+      const snowy = phase === 3 || (phase === 0 && y > 1.18 && rnd() > 0.74);
+      for (let station = 0; station < 5; station++) {
+        const t = station / 4;
+        const spine = root.clone().lerp(tip, t);
+        spine.y += Math.sin(Math.PI * t) * rise * 0.13;
+        const w = width * [0.035, 0.64, 1, 0.54, 0.025][station];
+        const l = spine.clone(),
+          r = spine.clone();
+        l.x -= ez * w;
+        l.z += ex * w;
+        r.x += ez * w;
+        r.z -= ex * w;
+        // Paired drooping sprays leave a v-shaped notch between successive branch tips.
+        l.y -= w * 0.39;
+        r.y -= w * 0.48;
+        l.x += ex * w * 0.35;
+        r.z += ez * w * 0.35;
+        if (previous) {
+          const [pl, pc, pr] = previous;
+          batch.tri(pl, pc, l, shade, upper, tipShade);
+          batch.tri(l, pc, spine, tipShade, upper, upper);
+          batch.tri(pc, pr, spine, upper, shade, upper);
+          batch.tri(pr, r, spine, shade, tipShade, upper);
+          if (snowy && station < 4) {
+            const topA = pc.clone();
+            topA.y += h * 0.009;
+            const topB = spine.clone();
+            topB.y += h * 0.008;
+            const lp = pl.clone().lerp(pc, 0.28),
+              ln = l.clone().lerp(spine, 0.26),
+              rp = pr.clone().lerp(pc, 0.4),
+              rn = r.clone().lerp(spine, 0.32);
+            for (const pt of [lp, ln, rp, rn]) pt.y += h * 0.009;
+            batch.tri(lp, topA, ln, frost);
+            batch.tri(ln, topA, topB, frost);
+            batch.tri(topA, rp, topB, frost);
+            batch.tri(rp, rn, topB, frost);
+          }
+        }
+        previous = [l, spine, r];
       }
     }
   }
@@ -170,10 +202,8 @@ export function buildLake(root, phase) {
     snow = color(['#f0f0df', '#e1e4de', '#e4e2d4', '#e6eeed'][phase]),
     alp = color(['#899276', '#83905e', '#ad9865', '#adb8b2'][phase]),
     gravel = color('#8a8b7d');
-  const tint = (x, y, z) => {
+  const tint = (x, y, z, sx, sz) => {
     let a = fb(x * 1.6, z * 1.6),
-      sx = (relief(x + 0.045, z) - relief(x - 0.045, z)) / 0.09,
-      sz = (relief(x, z + 0.045) - relief(x, z - 0.045)) / 0.09,
       slope = Math.hypot(sx, sz),
       c = rock.clone().lerp(shadow, clamp(0.22 + a * 0.3 + sx * 0.1));
     const strata = Math.sin(x * 8 - z * 5 + y * 17 + (a - 0.5) * 4);
@@ -186,7 +216,7 @@ export function buildLake(root, phase) {
     let snowAmount = smooth(-0.22, 0.18, y - limit + (a - 0.49) * 1.65 - (slope - 1.05) * 1.28 - sx * 0.16);
     return c.lerp(snow.clone().multiplyScalar(0.89 + 0.12 * a), snowAmount * 0.97);
   };
-  const mountains = terrain(root, relief, tint, rock, 148);
+  const mountains = terrain(root, relief, tint, rock, 300);
   addRockGrain(mountains);
   const forest = triangles(),
     talus = triangles();
@@ -215,7 +245,16 @@ export function buildLake(root, phase) {
         continue;
       if (talusField(x, z) > 0.78 && rnd() < 0.86) continue;
       const h = (0.2 + rnd() * 0.27 + 0.095 * (1 - r / spread)) * (1 - 0.21 * y);
-      tree(forest, x, y - 0.018, z, h, phase, rnd, kind + 0.26 * (rnd() - 0.5) > 0.65);
+      tree(
+        forest,
+        x,
+        y - 0.018,
+        z,
+        h,
+        phase,
+        random(67321 + i * 391 + k * 73),
+        kind + 0.26 * (rnd() - 0.5) > 0.65,
+      );
     }
   }
   forest.mesh(root);
@@ -285,12 +324,45 @@ export function buildLake(root, phase) {
           rr = radius * (0.75 + 0.3 * rnd());
         vertices.push(v3(Math.cos(a) * rr, 0.017, Math.sin(a) * rr * 0.7));
       }
+      // A chipped shoulder and a submerged blue toe give each drifting slab
+      // its thickness. Fine, milky cleavage planes stay attached as it turns.
+      const center = v3(radius * 0.07, 0.021, -radius * 0.04);
       for (let j = 0; j < n; j++) {
         const p = vertices[j],
           q = vertices[(j + 1) % n];
-        b.tri(v3(0, 0.02, 0), q, p, ice);
-        b.tri(p, q, q.clone().add(v3(0, -0.031, 0)), rim);
-        b.tri(p, q.clone().add(v3(0, -0.031, 0)), p.clone().add(v3(0, -0.031, 0)), rim);
+        const centerEdge = p.clone().lerp(q, 0.46);
+        centerEdge.multiplyScalar(0.983);
+        centerEdge.y = 0.0178;
+        const crown = p.clone().multiplyScalar(0.91);
+        crown.y = 0.021 + 0.002 * Math.sin(j * 2.3);
+        const next = q.clone().multiplyScalar(0.91);
+        next.y = 0.021 + 0.002 * Math.sin(((j + 1) % n) * 2.3);
+        const bottom = p.clone().multiplyScalar(0.97);
+        bottom.y = -0.0134 + 0.0016 * Math.sin(j);
+        const nextBottom = q.clone().multiplyScalar(0.97);
+        nextBottom.y = -0.0134 + 0.0016 * Math.sin((j + 1) % n);
+        const edgeTint = ice.clone().lerp(rim, 0.17 + 0.12 * Math.sin(j * 1.4));
+        const toe = rim.clone().multiplyScalar(0.74);
+        b.tri(center, next, crown, ice, edgeTint, ice);
+        b.tri(crown, next, centerEdge, ice, edgeTint, edgeTint);
+        b.tri(crown, centerEdge, p, ice, edgeTint, rim);
+        b.tri(centerEdge, next, q, edgeTint, ice, rim);
+        b.tri(p, centerEdge, bottom, rim, edgeTint, toe);
+        b.tri(bottom, centerEdge, nextBottom, toe, edgeTint, toe);
+        b.tri(centerEdge, q, nextBottom, edgeTint, rim, toe);
+        if (j % 4 === 0) {
+          const start = crown.clone().lerp(center, 0.47),
+            bend = crown.clone().lerp(center, 0.24);
+          start.y = bend.y = 0.0247;
+          bend.x += radius * 0.028;
+          const end = crown.clone();
+          end.y = 0.0247;
+          const side = v3(-bend.z + start.z, 0, bend.x - start.x)
+            .normalize()
+            .multiplyScalar(radius * 0.012);
+          b.tri(start, bend.clone().add(side), bend, rim);
+          b.tri(bend, bend.clone().add(side), end, rim);
+        }
       }
       const mesh = b.mesh(root);
       mesh.position.set(x, waterY + 0.008, z);

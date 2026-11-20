@@ -6,7 +6,7 @@ import {BOTTOM_DEPTH,SECTION_DEPTH,SUBMERGED,EXTERIOR} from './depths.js';
 export function driftingLife(scene){
  const rng=randomStream(201);
  // A translucent bell and trailing filaments share the same pulse and current.
- const bells=[],threads=[],count=4,segments=13;
+ const bells=[],threads=[],count=4,segments=30;
  const mantle=new T.MeshPhysicalMaterial({color:'#98c8bd',emissive:'#367785',emissiveIntensity:.35,
   roughness:.29,metalness:.10,transparent:true,opacity:.56,side:T.DoubleSide,depthWrite:false});
  const rim=new T.MeshBasicMaterial({color:'#95d5d0',transparent:true,opacity:.53,depthWrite:false});
@@ -14,9 +14,16 @@ export function driftingLife(scene){
  for(let i=0;i<count;i++){
   const bell=new T.Group();scene.add(bell);const top=new T.Group();bell.add(top);
   const points=[[.004,.118],[.054,.107],[.091,.086],[.114,.053],[.122,.021],[.116,0],[.098,.016],[.070,.043],[.005,.073]].map(p=>new T.Vector2(...p));
-  const cap=new T.Mesh(new T.LatheGeometry(points,30),mantle);top.add(cap);
-  const ring=new T.Mesh(new T.TorusGeometry(.115,.0034,6,40),rim);ring.rotation.x=Math.PI/2;top.add(ring);
-  for(let k=0;k<4;k++){const a=k*Math.PI*.5,o=new T.Mesh(new T.TorusGeometry(.022,.006,6,14),flesh);o.position.set(.031*Math.cos(a),.053,.031*Math.sin(a));o.rotation.x=1.1;top.add(o)}
+  const bellGeometry=new T.LatheGeometry(new T.SplineCurve(points).getPoints(24),66), shell=bellGeometry.attributes.position;
+  for(let j=0;j<shell.count;j++){
+    const x=shell.getX(j),y=shell.getY(j),z=shell.getZ(j),a=Math.atan2(x,z);
+    const r=Math.hypot(x,z),rimBand=Math.exp(-Math.max(0,y)*36),scallop=.5+.5*Math.cos(a*16);
+    shell.setXYZ(j,x*(1+.035*rimBand*scallop),y-.005*rimBand*scallop*(r/.12),z*(1+.035*rimBand*scallop));
+  }
+  bellGeometry.computeVertexNormals();
+  const cap=new T.Mesh(bellGeometry,mantle);top.add(cap);
+  const ring=new T.Mesh(new T.TorusGeometry(.115,.0034,13,84),rim);ring.rotation.x=Math.PI/2;top.add(ring);
+  for(let k=0;k<4;k++){const a=k*Math.PI*.5,o=new T.Mesh(new T.TorusGeometry(.022,.006,13,32),flesh);o.position.set(.031*Math.cos(a),.053,.031*Math.sin(a));o.rotation.x=1.1;top.add(o)}
   const root=new T.Group();bell.add(root);
   const verts=new Float32Array(8*segments*2*3),g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(verts,3).setUsage(T.DynamicDrawUsage));
   const filament=new T.LineSegments(g,new T.LineBasicMaterial({color:'#a4c9b9',transparent:true,opacity:.57,depthWrite:false}));filament.frustumCulled=false;root.add(filament);

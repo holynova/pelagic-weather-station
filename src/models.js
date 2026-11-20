@@ -1,16 +1,16 @@
 import * as T from 'three';
 import {crew} from './coastal-models.js';
-import {loftHull, consolidate, paintedTexture} from './shipyard.js';
+import {loftHull, consolidate, paintedTexture, tubeAlong, turnedCylinder, box as beveledBox} from './shipyard.js';
 import {wheelhouse, deckGear} from './wheelhouse.js';
 const palette=new Map();
 export function mat(color){if(!palette.has(color))palette.set(color,new T.MeshStandardMaterial({color,roughness:.55,metalness:.13,flatShading:false}));return palette.get(color)}
 function mesh(parent,geometry,color,x=0,y=0,z=0){const o=new T.Mesh(geometry,typeof color==='string'?mat(color):color);o.position.set(x,y,z);parent.add(o);return o}
-const box=(p,x,y,z,w,h,d,c)=>mesh(p,new T.BoxGeometry(w,h,d),c,x,y,z);
-const cyl=(p,x,y,z,a,b,h,c,n=32)=>mesh(p,new T.CylinderGeometry(a,b,h,n),c,x,y,z);
-const ball=(p,x,y,z,r,c)=>mesh(p,new T.IcosahedronGeometry(r,1),c,x,y,z);
-function rod(p,a,b,r,c){const v=new T.Vector3(...a),w=new T.Vector3(...b),delta=w.clone().sub(v);const m=mesh(p,new T.CylinderGeometry(r,r,delta.length(),6),c);m.position.copy(v.add(w).multiplyScalar(.5));m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),delta.normalize());return m}
-function ring(p,x,y,z,r,t,c){return mesh(p,new T.TorusGeometry(r,t,6,24),c,x,y,z)}
-function rope(p,pts,r,c){const curve=new T.CatmullRomCurve3(pts.map(q=>new T.Vector3(...q)));return mesh(p,new T.TubeGeometry(curve,Math.max(8,pts.length*4),r,5,false),c)}
+const box=(p,x,y,z,w,h,d,c)=>beveledBox(p,[x,y,z],[w,h,d],mat(c),Math.min(w,h,d)*.10);
+const cyl=(p,x,y,z,a,b,h,c,n=32)=>mesh(p,turnedCylinder(a,b,h,n*2),c,x,y,z);
+const ball=(p,x,y,z,r,c)=>mesh(p,new T.SphereGeometry(r,28,16),c,x,y,z);
+function rod(p,a,b,r,c){const v=new T.Vector3(...a),w=new T.Vector3(...b),delta=w.clone().sub(v);const m=mesh(p,turnedCylinder(r,r,delta.length(),18),c);m.position.copy(v.add(w).multiplyScalar(.5));m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),delta.normalize());return m}
+function ring(p,x,y,z,r,t,c){return mesh(p,new T.TorusGeometry(r,t,14,54),c,x,y,z)}
+function rope(p,pts,r,c){const curve=new T.CatmullRomCurve3(pts.map(q=>new T.Vector3(...q)));return mesh(p,tubeAlong(curve,Math.max(8,pts.length*4),r,c===ropeColor),c)}
 export function group(p){const g=new T.Group();p.add(g);return g}
 const navy='#183a44',red='#b94732',cream='#e9dbc0',wood='#945f3e',amber='#ffc65a',iron='#39484a',teal='#437778',ropeColor='#c7ad7b';
 const lit=new T.MeshStandardMaterial({color:'#ffcf77',emissive:'#ff9b38',emissiveIntensity:.80,roughness:.35});
@@ -39,7 +39,7 @@ for(const s of [-1,1])rope(p,[[-.49,3.46,0],[.35,2.42,s*.26],[2.08,.92,s*.16]],.
 rod(p,[-.58,1.43,0],[-1.98,2.25,.21],.055,'#cc933d');rope(p,[[-.5,3.16,0],[-1.2,2.64,.10],[-1.98,2.25,.21]],.015,iron);rope(p,[[-1.98,2.25,.21],[-1.96,1.75,.21],[-1.86,.96,.21]],.019,ropeColor);
 // A tapered, double-hemmed pennant. Its luff is fixed to the mast.
 const flag=group(p);flag.position.set(-.49,3.45,0);
-const cloth=new T.PlaneGeometry(1,1,24,4);
+const cloth=new T.PlaneGeometry(1,1,52,10);
 const points=cloth.attributes.position,uv=cloth.attributes.uv;
 const fabric=paintedTexture(256,96,(c,w,h)=>{
  c.fillStyle='#b94e33';c.fillRect(0,0,w,h);
@@ -54,7 +54,7 @@ function trimPennant(t,wind){
   const u=uv.getX(i),v=uv.getY(i)-.5;
   const flutter=Math.sin(t*(3.6+wind*3.1)-u*9.4);
   points.setXYZ(i,-.67*u,v*.22*(1-u*.81)-(.13-.10*wind)*u+.018*u*flutter,
-    u*(.036+.083*wind)*flutter+.012*u*Math.sin(t*8.1-u*18));
+    u*(.036+.083*wind)*flutter+.012*u*Math.sin(t*8.1-u*18)+.006*u*Math.sin(v*8+u*21-t*4.7));
  }
  points.needsUpdate=true;cloth.computeVertexNormals();
 }
@@ -68,13 +68,13 @@ rod(p,[-1.91,.87,s*.71],[-.82,.87,s*.71],.025,cream);
 for(const [x,z,y] of [[1.4,.59,.60],[1.78,.40,.72],[2.13,.13,.84]])rod(p,[x,y,s*z],[x,y+.34,s*z],.022,cream);
 rope(p,[[1.32,.94,s*.63],[1.8,1.06,s*.39],[2.15,1.19,s*.12]],.023,cream);
 for(const [x,z] of [[-1.47,.91],[-.70,.974],[.58,.948]]){
- const tire=mesh(p,new T.LatheGeometry(tireSection,48),tireRubber,x,.255,s*z);
+ const tire=mesh(p,new T.LatheGeometry(new T.SplineCurve(tireSection).getPoints(36),108),tireRubber,x,.255,s*z);
  tire.rotation.set(Math.PI/2,s*.07,0);
  rope(p,[[x-.047,.56,s*(z-.053)],[x-.030,.48,s*(z+.049)],[x+.010,.365,s*(z+.048)],
   [x+.021,.355,s*(z-.015)],[x+.044,.47,s*(z-.039)],[x+.056,.55,s*(z-.055)]],.011,ropeColor);
 }
 ring(p,-.042,1.0,s*.66,.165,.042,'#d96b3b');
-for(let k=0;k<4;k++){const patch=mesh(p,new T.TorusGeometry(.165,.044,9,10,.43),cream,-.042,1.0,s*.66);patch.rotation.z=k*Math.PI/2+.18}
+for(let k=0;k<4;k++){const patch=mesh(p,new T.TorusGeometry(.165,.044,18,22,.43),cream,-.042,1.0,s*.66);patch.rotation.z=k*Math.PI/2+.18}
 
 }
 // Net drum and seine mesh on the aft deck.

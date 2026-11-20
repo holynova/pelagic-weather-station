@@ -128,7 +128,8 @@ function land(root, phase, time) {
   const tint = new THREE.Color();
   const soilMid = mud.clone().lerp(stone, 0.48),
     topMud = mud.clone().lerp(green, 0.19);
-  const N = 82;
+  const N = 178,
+    crossSections = 18;
   for (let band = 0; band < bands; band++) {
     const y = heights[band],
       s0 = breaks[band],
@@ -144,8 +145,8 @@ function land(root, phase, time) {
         mid = end - b * 0.5;
       const wiggle = 0.007 * Math.sin(4.4 * x + band * 1.7) + 0.004 * Math.cos(10.7 * x - band * 0.6);
       const line = [];
-      for (let j = 0; j <= 6; j++) {
-        const q = j / 6,
+      for (let j = 0; j <= crossSections; j++) {
+        const q = j / crossSections,
           z = THREE.MathUtils.lerp(start, end - b, q);
         const shade = 0.84 + 0.16 * Math.sin(PI * q) ** 0.45;
         const mingle = 0.22 + 0.16 * Math.cos(x * 1.25 + z * 0.64) + 0.08 * Math.sin(x * 2 - z * 1.3);
@@ -153,7 +154,14 @@ function land(root, phase, time) {
         if (phase === 0) tint.lerp(waterCol, mingle);
         if (phase === 3)
           tint.lerp(mud, clamp(0.13 + 0.14 * Math.sin(2.93 * x + 1.28 * z) + 0.06 * Math.sin(6 * x - 3 * z)));
-        line.push(vertex(plots, x, y, z, tint, shade * (1 + 0.035 * Math.sin(x * 3.2 - z * 1.53))));
+        const furrow = (z - contour(x, (s0 + s1) * 0.5)) * 32;
+        const furrowHeight =
+          (phase === 0 ? 0 : phase === 3 ? 0.015 : 0.007) *
+          Math.sin(furrow + 0.24 * Math.sin(x * 5)) *
+          Math.sin(PI * q);
+        line.push(
+          vertex(plots, x, y + furrowHeight, z, tint, shade * (1 + 0.035 * Math.sin(x * 3.2 - z * 1.53))),
+        );
       }
       inside.push(line);
       // Rounded wet lip, narrow footpath, then the eroded outer shoulder.
@@ -202,7 +210,7 @@ function land(root, phase, time) {
       }
     }
     for (let i = 1; i < inside.length; i++) {
-      for (let j = 0; j < 6; j++) {
+      for (let j = 0; j < crossSections; j++) {
         const a = inside[i - 1][j],
           b = inside[i][j],
           c = inside[i - 1][j + 1],
@@ -244,73 +252,111 @@ function land(root, phase, time) {
 
 // Each blade has a narrow bright fold and a darker outer face.
 function blade(data, x, y, z, angle, height, reach, width, base, tip, weight) {
-  const dx = Math.cos(angle),
-    dz = Math.sin(angle),
-    sx = dz * width,
-    sz = -dx * width;
-  const root = vertex(data, x, y, z, base, 0.76, 0);
-  const mx = x + 0.36 * reach * dx,
-    mz = z + 0.36 * reach * dz,
-    my = y + height * 0.7;
-  const l = vertex(data, mx + sx, my, mz + sz, tip, 0.87, weight * 0.42);
-  const fold = vertex(data, mx - 0.0022 * dx, my + 0.008, mz - 0.0022 * dz, tip, 1.02, weight * 0.42);
-  const r = vertex(data, mx - sx, my, mz - sz, tip, 0.76, weight * 0.42);
-  const end = vertex(data, x + reach * dx, y + height, z + reach * dz, tip, 1.06, weight);
-  data.indices.push(root, l, fold, root, fold, r, l, end, fold, fold, end, r);
+  const headingX = Math.cos(angle),
+    headingZ = Math.sin(angle);
+  const root = vertex(data, x, y, z, base, 0.74, 0);
+  let prev;
+  for (let segment = 1; segment <= 5; segment++) {
+    const u = segment / 6,
+      curve = u * u * (0.82 + 0.18 * u);
+    const twist = 0.47 * Math.sin(angle * 1.31) + 0.15;
+    const theta = angle + twist * (u - 0.4);
+    const acrossX = Math.sin(theta),
+      acrossZ = -Math.cos(theta);
+    const halfWidth = width * (0.33 + 0.91 * Math.sin(PI * u) ** 0.72) * (1 - 0.3 * u);
+    const cx = x + headingX * reach * curve,
+      cz = z + headingZ * reach * curve;
+    const cy = y + height * (1.54 * u - 0.54 * u * u);
+    const flex = weight * u * u;
+    const roll = width * 0.31 * Math.sin(theta + u * 2.2);
+    const row = [
+      vertex(data, cx + acrossX * halfWidth, cy + roll, cz + acrossZ * halfWidth, tip, 0.78 + 0.14 * u, flex),
+      vertex(
+        data,
+        cx - headingX * halfWidth * 0.17,
+        cy + halfWidth * 0.44,
+        cz - headingZ * halfWidth * 0.17,
+        tip,
+        1.04 + 0.08 * u,
+        flex,
+      ),
+      vertex(data, cx - acrossX * halfWidth, cy - roll, cz - acrossZ * halfWidth, tip, 0.73 + 0.1 * u, flex),
+    ];
+    if (prev) strip(data, row, prev);
+    else data.indices.push(root, row[0], row[1], root, row[1], row[2]);
+    prev = row;
+  }
+  const end = vertex(data, x + reach * headingX, y + height, z + reach * headingZ, tip, 1.08, weight);
+  data.indices.push(prev[0], end, prev[1], prev[1], end, prev[2]);
 }
 
-// Tiny spindle-shaped paired grains hang from an arching panicle.
+// A rice spikelet has two clasping glumes with a raised median ridge. Two
+// offset rings turn the former flat diamond into a drooping, closed husk.
+function husk(data, cx, cy, cz, ex, ey, ez, angle, grain, flex) {
+  const sides = 6,
+    neck = vertex(data, cx, cy, cz, grain, 0.86, flex);
+  let last;
+  for (const [u, radius] of [
+    [0.34, 0.0045],
+    [0.66, 0.0042],
+  ]) {
+    const row = [];
+    for (let k = 0; k < sides; k++) {
+      const v = angle + (2 * PI * k) / sides;
+      const radiusAt = radius * (k % 3 === 0 ? 1.21 : 0.9);
+      row.push(
+        vertex(
+          data,
+          cx + (ex - cx) * u + Math.cos(v) * radiusAt,
+          cy + (ey - cy) * u,
+          cz + (ez - cz) * u + Math.sin(v) * radiusAt,
+          grain,
+          k % 3 === 0 ? 1.14 : 0.88 + 0.13 * u,
+          flex + 0.023 * u,
+        ),
+      );
+    }
+    for (let k = 0; k < sides; k++) {
+      const n = (k + 1) % sides;
+      if (last) data.indices.push(last[k], last[n], row[k], last[n], row[n], row[k]);
+      else data.indices.push(neck, row[n], row[k]);
+    }
+    last = row;
+  }
+  const point = vertex(data, ex, ey, ez, grain, 0.87, flex + 0.023);
+  for (let k = 0; k < sides; k++) data.indices.push(last[k], last[(k + 1) % sides], point);
+}
+
 function panicle(data, x, y, z, angle, h, stem, grain, random) {
   const dx = Math.cos(angle),
     dz = Math.sin(angle),
-    w = 0.0031,
-    sx = dz * w,
-    sz = -dx * w;
+    w = 0.0031;
   let prev;
-  for (let k = 0; k <= 7; k++) {
-    const q = k / 7,
+  for (let j = 0; j <= 14; j++) {
+    const q = j / 14,
       cx = x + dx * 0.094 * q * q,
-      cz = z + dz * 0.094 * q * q,
-      cy = y + h * (0.81 + 0.33 * q - 0.31 * q * q);
-    const a = vertex(data, cx + sx, cy, cz + sz, stem, 1, 0.67 + 0.28 * q);
-    const b = vertex(data, cx - sx, cy, cz - sz, stem, 0.91, 0.67 + 0.28 * q);
+      cz = z + dz * 0.094 * q * q;
+    const cy = y + h * (0.81 + 0.33 * q - 0.31 * q * q);
+    const a = vertex(data, cx + dz * w, cy, cz - dx * w, stem, 1, 0.67 + 0.28 * q);
+    const b = vertex(data, cx - dz * w, cy, cz + dx * w, stem, 0.91, 0.67 + 0.28 * q);
     if (prev) data.indices.push(prev[0], a, prev[1], prev[1], a, b);
     prev = [a, b];
-    if (!k) continue;
+    if (!j || j % 2) continue;
     for (const side of [-1, 1]) {
-      const length = 0.014 + 0.018 * Math.sin(q * 2.7) + 0.007 * random();
-      const spread = (0.012 + 0.008 * random()) * side,
-        ex = cx + dx * 0.013 + dz * spread,
-        ez = cz + dz * 0.013 - dx * spread;
-      const l = vertex(
+      const len = 0.014 + 0.018 * Math.sin(q * 2.7) + 0.007 * random(),
+        spread = (0.012 + 0.008 * random()) * side;
+      husk(
         data,
-        (cx + ex) * 0.5 + dz * 0.004,
-        cy - length * 0.44,
-        (cz + ez) * 0.5 - dx * 0.004,
+        cx,
+        cy,
+        cz,
+        cx + dx * 0.013 + dz * spread,
+        cy - len,
+        cz + dz * 0.013 - dx * spread,
+        angle + side * 0.39,
         grain,
-        1,
-        0.72 + 0.26 * q,
+        0.72 + 0.255 * q,
       );
-      const m = vertex(
-        data,
-        (cx + ex) * 0.5 + dx * 0.003,
-        cy - length * 0.4,
-        (cz + ez) * 0.5 + dz * 0.003,
-        grain,
-        1.18,
-        0.72 + 0.26 * q,
-      );
-      const r = vertex(
-        data,
-        (cx + ex) * 0.5 - dz * 0.004,
-        cy - length * 0.44,
-        (cz + ez) * 0.5 + dx * 0.004,
-        grain,
-        0.79,
-        0.72 + 0.26 * q,
-      );
-      const tip = vertex(data, ex, cy - length, ez, grain, 0.89, 0.76 + 0.23 * q);
-      data.indices.push(a, l, m, a, m, r, l, tip, m, m, tip, r);
     }
   }
 }
