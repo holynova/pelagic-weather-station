@@ -191,3 +191,16 @@ header {
 @media (max-width: 370px) {
   #audio .sound-label { display: none; }
 }
+
+.release-info {
+  display: flex;
+  gap: 16px;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 7px clamp(16px, 4vw, 70px) 10px;
+  color: #acbbba;
+  border-top: 1px solid #263537;
+  background: #10191d;
+  font-size: 12px;
+}
+.release-info a { color: #e6c58c; text-underline-offset: 3px; }
