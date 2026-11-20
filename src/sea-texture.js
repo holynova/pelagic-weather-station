@@ -31,3 +31,28 @@ export function seaTexture(){
   const tex=new T.DataTexture(p,size,size,T.RGBAFormat);
   tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipmapLinearFilter;tex.generateMipmaps=true;tex.anisotropy=4;tex.needsUpdate=true;return tex;
 }
+
+// Bake a periodic directional slope spectrum for unresolved capillary waves.
+// Integer wave vectors make the tile continuous. Mip filtering integrates the
+// smaller facets when the entire 80-metre square is visible.
+export function capillaryTexture(){
+  const n=256, count=n*n, rng=randomStream(9183);
+  const sx=new Float32Array(count),sz=new Float32Array(count);
+  for(let j=0;j<64;j++){
+    const angle=(rng()-.5)*(j%5===0?2.8:1.35);
+    const k=2+Math.pow(rng(),1.6)*38;
+    const kx=Math.max(1,Math.round(k*Math.cos(angle))),kz=Math.round(k*Math.sin(angle));
+    const len=Math.hypot(kx,kz),weight=(.76+rng()*.55)/Math.pow(len,.38);
+    const shift=rng()*Math.PI*2;
+    const cos=new Float32Array(n);
+    for(let i=0;i<n;i++)cos[i]=Math.cos(2*Math.PI*i/n+shift);
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+      const v=cos[(x*kx+y*kz)&255]*weight,k=y*n+x;sx[k]+=v*kx/len;sz[k]+=v*kz/len;
+    }
+  }
+  let energy=0;for(let i=0;i<count;i++)energy+=sx[i]*sx[i]+sz[i]*sz[i];
+  const scale=43/Math.sqrt(energy/count),data=new Uint8Array(count*4);
+  for(let i=0;i<count;i++){data[i*4]=T.MathUtils.clamp(128+sx[i]*scale,0,255);data[i*4+1]=T.MathUtils.clamp(128+sz[i]*scale,0,255);data[i*4+2]=128;data[i*4+3]=255}
+  const texture=new T.DataTexture(data,n,n,T.RGBAFormat);texture.wrapS=texture.wrapT=T.RepeatWrapping;
+  texture.magFilter=T.LinearFilter;texture.minFilter=T.LinearMipmapLinearFilter;texture.generateMipmaps=true;texture.anisotropy=8;texture.needsUpdate=true;return texture;
+}
