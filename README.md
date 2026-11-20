@@ -10,7 +10,7 @@ Turn a miniature ocean in your hand. A fishing boat rides the swell, a navigatio
 
 ## Explore
 
-Choose **自然** to visit seven natural scenes, from intertidal rock pools to rice terraces. Choose **奇幻** for the drifting isles, a bioluminescent mushroom grove, or a brass orrery. Each of the ten dioramas has four animated states. Drag to orbit, pinch or scroll to zoom, and use the cards to change the weather, season or phase. The sound control enables a separate ambient mix for each scene.
+Choose **自然** to visit seven natural scenes, from intertidal rock pools to rice terraces. Choose **奇幻** for the drifting isles, a bioluminescent mushroom grove, or a brass orrery. Choose **末日** for a sand-buried railway terminus, an icebound harbor, and an ash-covered forest beginning to regrow. Each of the thirteen dioramas has four animated states. Drag to orbit, pinch or scroll to zoom, and use the cards to change the weather, season or phase. The sound control enables a separate ambient mix for each scene.
 
 <img src="./assets/qr.png" width="130" alt="Scan to open the observatory on a phone">
 

@@ -105,4 +105,31 @@ export const atlas = {
       ['归位', 'HOMECOMING', '环体收回倾角，细小的星屑围着仪心缓缓移动。', '#414851', '#e9d7af'],
     ],
   },
+  ruins: {
+    collection: 'aftermath', title: '沙埋旧城', en: 'THE BURIED TERMINUS', cycle: '荒城昼夜', cycleEn: 'THE LAST STATION',
+    phases: [
+      ['沙线', 'THE SAND LINE', '顺着半埋的铁轨望向站房。沙丘已经漫过站台，钟面还露在风里。', '#706456', '#ffe4b4'],
+      ['沙墙', 'DUST FRONT', '沙粒贴着轨道疾行，卷起的尘带一阵阵掠过拱廊。', '#786450', '#ffd29a'],
+      ['余晖', 'AFTERGLOW', '夕光掠过砖墙，把钟楼和拱窗的影子拉长到沙地上。', '#73534e', '#ffa773'],
+      ['夜讯', 'LAST SIGNAL', '沿铁轨找一找：入夜以后，旧站还有一盏信号灯间歇亮起。', '#393c51', '#c5d4f6'],
+    ],
+  },
+  harbor: {
+    collection: 'aftermath', title: '永冻船坞', en: 'THE FROZEN HARBOR', cycle: '冰港残冬', cycleEn: 'LOCKED IN ICE',
+    phases: [
+      ['初封', 'FIRST FREEZE', '薄冰沿船壳合拢，锈红色的船身停在冰面与水道之间。', '#536b76', '#dfeeff'],
+      ['白障', 'WHITEOUT', '雪粒横穿甲板，船舷和岸边的轮廓在飞雪中渐渐变淡。', '#64717a', '#e4eff3'],
+      ['冰裂', 'PRESSURE CRACK', '俯看船旁的暗色水线，碎裂的冰板在边缘挤出一圈亮边。', '#425f6e', '#badff6'],
+      ['极光', 'POLAR NIGHT', '港湾暗下去，极光在冰层与船桅上方缓缓舒展。', '#304553', '#abdcd4'],
+    ],
+  },
+  ashwood: {
+    collection: 'aftermath', title: '灰烬林地', en: 'THE CINDER WOOD', cycle: '灰土之后', cycleEn: 'AFTER THE ASH',
+    phases: [
+      ['灰落', 'ASHFALL', '灰白的火山灰落在断枝上，沿树皮的沟纹一层层积下。', '#615957', '#e7d2c1'],
+      ['余烬', 'LIVE EMBERS', '焦木之间还有几条橙红的裂隙，偶尔送起一点火星。', '#59423f', '#eda879'],
+      ['冷雨', 'COLD RAIN', '雨丝穿过枯枝，灰土被浸成深色，岩缝里的亮光也暗了下去。', '#415159', '#c3d6df'],
+      ['新芽', 'FIRST FRONDS', '低头看焦木脚边，几片新生的蕨叶已经从灰土里舒展开来。', '#536353', '#f5e3ad'],
+    ],
+  },
 };

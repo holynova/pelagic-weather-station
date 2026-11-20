@@ -5,6 +5,24 @@ const mix = (airHz, airGain, detailHz, detailGain, ...cues) =>
   ({ airHz, airGain, detailHz, detailGain, cues });
 
 const profiles = {
+  ruins: [
+    mix(570, .19, 2060, .10, cue('sand', 2.8, 5.5), cue('looseSign', 6.2, 12)),
+    mix(980, .34, 2430, .21, cue('sand', 1.5, 3.1), cue('looseSign', 3.4, 7.8)),
+    mix(425, .14, 1340, .075, cue('railCooling', 3.6, 8.2), cue('slip', 6, 10)),
+    mix(310, .12, 1030, .052, cue('signalRelay', 4.4, 8.7), cue('railCooling', 7, 15)),
+  ],
+  harbor: [
+    mix(510, .18, 1290, .09, cue('icePressure', 4, 8), cue('hull', 6.4, 14)),
+    mix(870, .32, 2310, .21, cue('snow', 1.9, 4.1), cue('rigging', 5.5, 11)),
+    mix(365, .16, 960, .09, cue('icePressure', 1.9, 4.6), cue('lap', 3.7, 7.9)),
+    mix(275, .13, 820, .05, cue('hull', 6.7, 12.8), cue('ice', 6.3, 13.5)),
+  ],
+  ashwood: [
+    mix(470, .17, 1360, .10, cue('ashSift', 2.6, 5.9), cue('wood', 7, 15)),
+    mix(325, .15, 1730, .10, cue('cinder', 1.4, 3.6), cue('ashSift', 4.7, 9.8)),
+    mix(690, .17, 2340, .21, cue('rain', 1, 2.6), cue('rill', 3.3, 7.1)),
+    mix(440, .12, 1580, .06, cue('leaves', 3.9, 7.3), cue('songbird', 6.6, 13.8)),
+  ],
   isles: [
     mix(540, .20, 1750, .10, cue('cloudfall', 3.1, 5.2), cue('songbird', 7.5, 16)),
     mix(810, .34, 2350, .16, cue('cloudfall', 2.5, 4.3), cue('skywind', 4.7, 9)),
@@ -181,6 +199,34 @@ export function createSoundscape(ctx, sceneId, destination = ctx.destination) {
       }
     }
     switch (name) {
+      case 'looseSign':
+        breath(at, .72 * d, .075, 580, 830, 5.1, .23, p);
+        call(at + .31, .42, .007, [440 * d, 403 * d], .018, p, 'triangle');
+        break;
+      case 'railCooling':
+        for (const [ratio, duration, level] of [[1, 1.22, .016], [2.63, .41, .006]]) {
+          const hz = 312 * d * ratio;
+          call(at, duration, .003, [hz, hz * .994], level, p);
+        }
+        break;
+      case 'signalRelay':
+        breath(at, .041, .002, 2360, 820, 1.8, .25, p);
+        call(at + .012, .27, .035, [126, 124], .016, p, 'triangle');
+        breath(at + .31, .05, .002, 1480, 610, 1.4, .21, p);
+        break;
+      case 'icePressure':
+        breath(at, 1.9 * d, .35, 155, 67, 1.5, .40, p);
+        call(at + .21, .82 * d, .008, [1100 * d, 429 * d, 192], .022, -p);
+        spray(4, .075, 2330, .19);
+        break;
+      case 'ashSift':
+        breath(at, 1.65 * d, .42, 1930, 1230, 1.1, .29, p);
+        spray(4, .13, 1570, .11);
+        break;
+      case 'cinder':
+        spray(5, .09, 2390, .25);
+        breath(at + .12, .31, .014, 520, 220, 1.2, .25, p);
+        break;
       case 'cloudfall':
         breath(at, 2.9 * d, .6, 1510, 750, .55, .34, p);
         breath(at + .29, 2.4 * d, .49, 3100, 1500, .7, .15, p * .72);

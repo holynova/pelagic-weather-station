@@ -12,6 +12,9 @@ const builders = {
   isles: () => import('./sky-isles.js').then((m) => m.buildIsles),
   grove: () => import('./moon-grove.js').then((m) => m.buildGrove),
   orrery: () => import('./star-orrery.js').then((m) => m.buildOrrery),
+  ruins: () => import('./buried-city.js').then((m) => m.buildBuriedCity),
+  harbor: () => import('./frozen-harbor.js').then((m) => m.buildFrozenHarbor),
+  ashwood: () => import('./ash-forest.js').then((m) => m.buildAshForest),
   dunes: () => import('./dunes.js').then((m) => m.buildDunes),
 };
 const $ = (s) => document.querySelector(s);

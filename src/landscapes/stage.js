@@ -24,6 +24,9 @@ function release(group) {
 
 // Offsets are in model space. Both wide views look inland from the open foreground.
 const landscapeViews = {
+  ruins: { center: [0, 1.15, 0], wide: [10, 8.75, 15], detail: [7, 5.4, 14] },
+  harbor: { center: [0, .72, 0], wide: [10, 10, 15], detail: [7.5, 6, 14] },
+  ashwood: { center: [0, 1.20, 0], wide: [9, 9.6, 15], detail: [7, 5.6, 14] },
   isles: { center: [0, 1.30, 0], wide: [11, 8.9, 15], detail: [8, 5.1, 15] },
   grove: { center: [0, 0.90, 0], wide: [9, 9.4, 14], detail: [8, 4.1, 13] },
   orrery: { center: [0, 1.35, 0], wide: [10, 9.2, 15], detail: [6, 6, 16] },
@@ -34,6 +37,9 @@ const sunPaths = {
   isles: [[-6, 5, 4], [-3, 10, 3], [-8, 4, -4], [3, 8, -6]],
   grove: [[-5, 7, 4], [3, 7, -6], [-6, 6, 1], [4, 8, -5]],
   orrery: [[-5, 7, 4], [-6, 9, 2], [-6, 5, -7], [-5, 7, 5]],
+  ruins: [[-8, 6, 5], [-4, 9, 4], [-10, 3.5, -3], [4, 8, -6]],
+  harbor: [[-6, 7, 5], [-3, 10, 3], [-8, 5, 2], [-4, 8, -5]],
+  ashwood: [[-6, 7, 3], [-9, 4, 1], [-3, 9, 5], [-6, 6, 3]],
   tide: tideSunDirections,
   dunes: [[-10, 3, 2], [-3, 12, 2], [-7, 3, -6], [5, 4, -7]],
 };
@@ -122,7 +128,7 @@ export function stage(host, id) {
   function setView(close, orient = true) {
     detail = close;
     const target = close ? new T.Vector3(...asset.focus) : center.clone();
-    const inspectionZoom = { lake: 3, pine: 3.4, court: 3.2, dunes: 3.3, tide: 2.85, rice: 4.1, isles: 2.7, grove: 3, orrery: 2.35 };
+    const inspectionZoom = { lake: 3, pine: 3.4, court: 3.2, dunes: 3.3, tide: 2.85, rice: 4.1, isles: 2.7, grove: 3, orrery: 2.35, ruins: 2.7, harbor: 2.8, ashwood: 3.3 };
     goal = {
       target,
       zoom: close ? inspectionZoom[id] : 1,
@@ -197,8 +203,9 @@ export function stage(host, id) {
       weather = ['lake', 'pine', 'court', 'rice'].includes(id)
         ? makeSeasonalParticles(group, id, i, asset)
         : null;
-      const dim = id === 'grove' || (['dunes', 'isles'].includes(id) && i === 3) || (id === 'orrery' && i === 2),
-        overcast = (id === 'pine' && i === 2) || (id === 'court' && i === 0);
+      const dim = id === 'grove' || (['dunes', 'isles', 'ruins', 'harbor'].includes(id) && i === 3) || (id === 'orrery' && i === 2) || (id === 'ashwood' && i === 1),
+        overcast = (id === 'pine' && i === 2) || (id === 'court' && i === 0) ||
+          (['ruins', 'harbor'].includes(id) && i === 1) || (id === 'ashwood' && (i === 0 || i === 2));
       const shore = id === 'tide';
       const dir = sunPaths[id]?.[i] ?? (i === 2 ? [-6, 8, 2] : [-7, 10, 5]);
       sun.position.set(...dir);
