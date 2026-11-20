@@ -1,0 +1,151 @@
+#atlas-nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(2px, 0.65vw, 12px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  position: relative;
+  min-width: 0;
+  white-space: nowrap;
+}
+#atlas-nav::-webkit-scrollbar {
+  display: none;
+}
+#atlas-nav a {
+  display: block;
+  color: #9eafaf;
+  text-decoration: none;
+  flex: none;
+  font-size: 13px;
+  padding: 8px clamp(5px, 0.72vw, 13px);
+  border-radius: 4px;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+#atlas-nav a:hover,
+#atlas-nav a:focus-visible {
+  color: #fff2d4;
+  background: #263437;
+}
+#atlas-nav a[aria-current] {
+  color: #f1cd8b;
+  background: #303531;
+  box-shadow: inset 0 -1px #a68450;
+}
+header {
+  gap: 16px;
+}
+.identity,
+.header-tools {
+  flex: none;
+}
+.landscape .viewport {
+  background: radial-gradient(ellipse at 58% 48%, var(--field, #3c5555), #253336 53%, #142026 94%);
+}
+.landscape .chartgrid {
+  opacity: 0.23;
+}
+.landscape .chart-coords,
+.landscape .instruments {
+  display: none;
+}
+.landscape .scene-note {
+  color: #bdcac6;
+  font-size: 14px;
+  line-height: 1.85;
+  max-width: 15em;
+  margin: 22px 0 0;
+  letter-spacing: 0.035em;
+}
+.landscape .readout {
+  max-width: 23vw;
+}
+.landscape .thumb {
+  background: #405249;
+}
+.landscape .eyebrow span {
+  font-size: 9px;
+}
+.landscape .viewport:before,
+.landscape .viewport:after {
+  opacity: 0.35;
+}
+.landscape #world {
+  transition: opacity 0.2s ease;
+}
+.landscape .readout h1 {
+  font-family: 'Songti SC', 'Noto Serif CJK SC', serif;
+  letter-spacing: 0.13em;
+}
+.landscape .weather-deck .card strong {
+  font-weight: 560;
+}
+@media (max-width: 1210px) {
+  header .online {
+    display: none;
+  }
+  header {
+    padding-inline: 24px;
+  }
+}
+@media (max-width: 970px) {
+  header {
+    height: auto;
+    min-height: 74px;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0;
+    padding: 10px 20px 0;
+  }
+  #atlas-nav {
+    grid-column: 1/-1;
+    grid-row: 2;
+    margin: 6px -5px 0;
+    justify-content: flex-start;
+    gap: 5px;
+  }
+  #atlas-nav a {
+    padding: 7px 10px;
+    border-radius: 3px 3px 0 0;
+  }
+  .header-tools {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+@media (max-width: 759px) {
+  .landscape .readout {
+    max-width: 92%;
+    top: 17px;
+  }
+  .landscape .scene-note {
+    font-size: 11px;
+    max-width: 26em;
+    line-height: 1.6;
+    margin: 8px 0;
+  }
+  .landscape .viewport {
+    min-height: clamp(440px, 59svh, 610px);
+  }
+  .landscape .eyebrow {
+    font-size: 11px;
+  }
+  #atlas-nav a {
+    font-size: 12px;
+    padding: 8px 10px;
+  }
+  .landscape .orientation {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+    transition-duration: 0s !important;
+  }
+}
+
+.loading-landscape :is(.readout, .view-selector, .deck-head) {
+  visibility: hidden;
+}

@@ -1,0 +1,397 @@
+import * as THREE from 'three';
+import {
+  randomSequence,
+  surface,
+  vertex,
+  strip,
+  addSurface,
+  standard,
+  color,
+  clamp,
+  sideProfiles,
+} from './earth-mesh.js';
+
+const bands = 7;
+const breaks = [0, 0.144, 0.286, 0.416, 0.583, 0.718, 0.858, 1];
+const heights = [2.03, 1.72, 1.39, 1.06, 0.73, 0.4, 0.09];
+const PI = Math.PI;
+
+function contour(x, s) {
+  const bends = 0.34 * x + 1.01 * Math.sin(0.68 * x + s * 1.1) + 0.29 * Math.sin(1.21 * x - 0.45 + s * 3.8);
+  return -5 + 10 * s + Math.sin(PI * s) * bends;
+}
+
+function bankAt(x, s, phase) {
+  const base = [0.17, 0.17, 0.16, 0.14][phase];
+  return base + 0.018 * Math.sin(1.74 * x + 18 * s) + 0.008 * Math.sin(4.91 * x - 8 * s);
+}
+
+function leafMaterial(time) {
+  const mat = standard({ side: THREE.DoubleSide, roughness: 0.78 });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.stalkTime = time;
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <common>',
+      '#include <common>\nattribute float flex;uniform float stalkTime;',
+    );
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      float pulse = sin(stalkTime*1.66 - position.x*1.33 - position.z*.86);
+      float flutter = sin(stalkTime*2.87 + position.z*3.-position.x*1.72);
+      transformed.x += flex*(.043*pulse+.015*flutter);
+      transformed.z += flex*.017*sin(stalkTime*1.63-position.x*1.32-position.z*.85+.8);
+    `,
+    );
+  };
+  return mat;
+}
+
+function waterMaterial(time) {
+  const mat = standard({ metalness: 0.32, roughness: 0.2 });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.riceTime = time;
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <common>',
+      '#include <common>\nvarying vec3 fieldPos;',
+    );
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\nfieldPos=position;',
+    );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <common>',
+      '#include <common>\nvarying vec3 fieldPos;uniform float riceTime;',
+    );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      vec2 p = fieldPos.xz;
+      float curl=sin(p.y*7.1+p.x*1.72+sin(p.x*2.6)*.66+riceTime*.59);
+      float fine=sin(p.y*41.+p.x*6.+sin(p.x*3.6-p.y)*1.16+riceTime*1.02);
+      float broken=smoothstep(-.28,.68,sin(p.x*12.3+p.y*4.+.8*sin(p.y*3.+riceTime*.38)));
+      float sky=.5+.5*sin(.86*p.x-.71*p.y+sin(p.x*1.35)*.48);
+      diffuseColor.rgb *= .93+.12*sky+.015*curl;
+      diffuseColor.rgb += vec3(.035,.056,.061)*smoothstep(.72,.985,fine)*broken*(.45+.55*sky);
+    `,
+    );
+  };
+  return mat;
+}
+
+function frostMaterial() {
+  const mat = standard({ roughness: 0.69 });
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <common>',
+      '#include <common>\nvarying vec2 frostPos;',
+    );
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\nfrostPos=position.xz;',
+    );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <common>',
+      '#include <common>\nvarying vec2 frostPos;',
+    );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      vec2 p = frostPos;
+      float contour = sin(.64*p.x+.26*p.y) * .68 + p.x * .19;
+      float furrow = (p.y - contour) * 33.;
+      float blade = sin(furrow + .21*sin(p.x*7.+p.y*.7));
+      float band = smoothstep(.24,.97,blade) * (1.-smoothstep(.35,2.5,fwidth(furrow)));
+      float crystal = sin(p.x*66.+p.y*32.) * cos(p.y*76.-p.x*22.);
+      float antialias = 1.-smoothstep(.19,1.74,max(fwidth(p.x),fwidth(p.y))*60.);
+      diffuseColor.rgb *= .93 + .075*band + .028*crystal*antialias;
+    `,
+    );
+  };
+  return mat;
+}
+
+function land(root, phase, time) {
+  const plots = surface(),
+    rims = surface(),
+    earth = surface();
+  const front = [],
+    back = [],
+    left = [],
+    right = [];
+  const base = [0x709899, 0x4b6332, 0x8a7642, 0xbcc3ba].map(color)[phase];
+  const mud = [0x5c4d38, 0x615638, 0x79664b, 0x6b675c].map(color)[phase];
+  const green = [0x95a65b, 0x86a143, 0xbaab68, 0xcfd3c6].map(color)[phase];
+  const grass = green.clone().lerp(color(0x7b795e), 0.33);
+  const stone = [0x756c54, 0x746b52, 0x8d7c5c, 0x938f80].map(color)[phase];
+  const waterCol = base.clone().lerp(color(0xacbcb5), 0.24);
+  const tint = new THREE.Color();
+  const soilMid = mud.clone().lerp(stone, 0.48),
+    topMud = mud.clone().lerp(green, 0.19);
+  const N = 82;
+  for (let band = 0; band < bands; band++) {
+    const y = heights[band],
+      s0 = breaks[band],
+      s1 = breaks[band + 1];
+    const inside = [],
+      bankRows = Array.from({ length: 7 }, () => []),
+      faceRows = Array.from({ length: 5 }, () => []);
+    for (let i = 0; i <= N; i++) {
+      const x = -5 + (10 * i) / N;
+      const b = bankAt(x, s1, phase),
+        start = contour(x, s0),
+        end = contour(x, s1),
+        mid = end - b * 0.5;
+      const wiggle = 0.007 * Math.sin(4.4 * x + band * 1.7) + 0.004 * Math.cos(10.7 * x - band * 0.6);
+      const line = [];
+      for (let j = 0; j <= 6; j++) {
+        const q = j / 6,
+          z = THREE.MathUtils.lerp(start, end - b, q);
+        const shade = 0.84 + 0.16 * Math.sin(PI * q) ** 0.45;
+        const mingle = 0.22 + 0.16 * Math.cos(x * 1.25 + z * 0.64) + 0.08 * Math.sin(x * 2 - z * 1.3);
+        tint.copy(base);
+        if (phase === 0) tint.lerp(waterCol, mingle);
+        if (phase === 3)
+          tint.lerp(mud, clamp(0.13 + 0.14 * Math.sin(2.93 * x + 1.28 * z) + 0.06 * Math.sin(6 * x - 3 * z)));
+        line.push(vertex(plots, x, y, z, tint, shade * (1 + 0.035 * Math.sin(x * 3.2 - z * 1.53))));
+      }
+      inside.push(line);
+      // Rounded wet lip, narrow footpath, then the eroded outer shoulder.
+      const sections = [
+        [end - b - 0.016, y - 0.004, mud],
+        [end - b + 0.004, y + 0.022, topMud],
+        [end - b * 0.79, y + 0.063 + wiggle, grass],
+        [mid, y + 0.073 + wiggle * 0.8, green],
+        [end - b * 0.25, y + 0.067 + wiggle, green],
+        [end - b * 0.065, y + 0.044 + wiggle, grass],
+        [end, y + 0.006 + wiggle, topMud],
+      ];
+      sections.forEach(([z, h, c], j) =>
+        bankRows[j].push(
+          vertex(rims, x, h, z, c, 1 + 0.045 * Math.cos(4.3 * x + band) + 0.023 * Math.sin(x * 12 - band)),
+        ),
+      );
+      if (band < bands - 1) {
+        const low = heights[band + 1];
+        const drop = y - low;
+        const wall = [
+          [end + 0.033, low - 0.005, mud],
+          [end + 0.021, low + drop * 0.34 + wiggle * 0.8, soilMid],
+          [end + 0.01, low + drop * 0.54 + wiggle, stone],
+          [end + 0.009, low + drop * 0.6 + wiggle, soilMid],
+          [end, y + 0.008 + wiggle, topMud],
+        ];
+        wall.forEach(([z, h, c], j) =>
+          faceRows[j].push(
+            vertex(
+              earth,
+              x,
+              h,
+              z,
+              c,
+              0.92 + 0.08 * Math.sin(x * 6 + band) + 0.036 * Math.sin(x * 19.1 + band),
+            ),
+          ),
+        );
+      }
+      if (band === 0) back.push([x, y, start]);
+      if (band === bands - 1) front.push([x, y + 0.006 + wiggle, end]);
+      if (i === 0 || i === N) {
+        const path = i === 0 ? left : right;
+        path.push([x, y, start], [x, y, end - b - 0.016], ...sections.map(([z, h]) => [x, h, z]));
+      }
+    }
+    for (let i = 1; i < inside.length; i++) {
+      for (let j = 0; j < 6; j++) {
+        const a = inside[i - 1][j],
+          b = inside[i][j],
+          c = inside[i - 1][j + 1],
+          d = inside[i][j + 1];
+        plots.indices.push(a, c, b, b, c, d);
+      }
+    }
+    for (let j = 1; j < bankRows.length; j++) strip(rims, bankRows[j], bankRows[j - 1]);
+    for (let j = 1; j < faceRows.length; j++)
+      if (faceRows[j].length) strip(earth, faceRows[j], faceRows[j - 1]);
+  }
+  addSurface(
+    root,
+    plots,
+    phase === 0 ? waterMaterial(time) : phase === 3 ? frostMaterial() : standard(),
+    false,
+  );
+  addSurface(root, rims, standard());
+  addSurface(root, earth, standard({ side: THREE.DoubleSide }));
+  sideProfiles(
+    root,
+    [back.slice().reverse(), front, left, right.slice().reverse()],
+    [
+      [0, color(0x433b34)],
+      [0.1, color(0x514339)],
+      [0.13, color(0x645142)],
+      [0.15, color(0x534438)],
+      [0.38, color(0x715d48)],
+      [0.41, color(0x8a7560)],
+      [0.425, color(0x685744)],
+      [0.66, mud.clone().multiplyScalar(0.87)],
+      [0.73, mud.clone().lerp(stone, 0.35)],
+      [0.75, mud.clone().multiplyScalar(0.88)],
+      [1, mud],
+    ],
+    0.061,
+  );
+}
+
+// Each blade has a narrow bright fold and a darker outer face.
+function blade(data, x, y, z, angle, height, reach, width, base, tip, weight) {
+  const dx = Math.cos(angle),
+    dz = Math.sin(angle),
+    sx = dz * width,
+    sz = -dx * width;
+  const root = vertex(data, x, y, z, base, 0.76, 0);
+  const mx = x + 0.36 * reach * dx,
+    mz = z + 0.36 * reach * dz,
+    my = y + height * 0.7;
+  const l = vertex(data, mx + sx, my, mz + sz, tip, 0.87, weight * 0.42);
+  const fold = vertex(data, mx - 0.0022 * dx, my + 0.008, mz - 0.0022 * dz, tip, 1.02, weight * 0.42);
+  const r = vertex(data, mx - sx, my, mz - sz, tip, 0.76, weight * 0.42);
+  const end = vertex(data, x + reach * dx, y + height, z + reach * dz, tip, 1.06, weight);
+  data.indices.push(root, l, fold, root, fold, r, l, end, fold, fold, end, r);
+}
+
+// Tiny spindle-shaped paired grains hang from an arching panicle.
+function panicle(data, x, y, z, angle, h, stem, grain, random) {
+  const dx = Math.cos(angle),
+    dz = Math.sin(angle),
+    w = 0.0031,
+    sx = dz * w,
+    sz = -dx * w;
+  let prev;
+  for (let k = 0; k <= 7; k++) {
+    const q = k / 7,
+      cx = x + dx * 0.094 * q * q,
+      cz = z + dz * 0.094 * q * q,
+      cy = y + h * (0.81 + 0.33 * q - 0.31 * q * q);
+    const a = vertex(data, cx + sx, cy, cz + sz, stem, 1, 0.67 + 0.28 * q);
+    const b = vertex(data, cx - sx, cy, cz - sz, stem, 0.91, 0.67 + 0.28 * q);
+    if (prev) data.indices.push(prev[0], a, prev[1], prev[1], a, b);
+    prev = [a, b];
+    if (!k) continue;
+    for (const side of [-1, 1]) {
+      const length = 0.014 + 0.018 * Math.sin(q * 2.7) + 0.007 * random();
+      const spread = (0.012 + 0.008 * random()) * side,
+        ex = cx + dx * 0.013 + dz * spread,
+        ez = cz + dz * 0.013 - dx * spread;
+      const l = vertex(
+        data,
+        (cx + ex) * 0.5 + dz * 0.004,
+        cy - length * 0.44,
+        (cz + ez) * 0.5 - dx * 0.004,
+        grain,
+        1,
+        0.72 + 0.26 * q,
+      );
+      const m = vertex(
+        data,
+        (cx + ex) * 0.5 + dx * 0.003,
+        cy - length * 0.4,
+        (cz + ez) * 0.5 + dz * 0.003,
+        grain,
+        1.18,
+        0.72 + 0.26 * q,
+      );
+      const r = vertex(
+        data,
+        (cx + ex) * 0.5 - dz * 0.004,
+        cy - length * 0.44,
+        (cz + ez) * 0.5 + dx * 0.004,
+        grain,
+        0.79,
+        0.72 + 0.26 * q,
+      );
+      const tip = vertex(data, ex, cy - length, ez, grain, 0.89, 0.76 + 0.23 * q);
+      data.indices.push(a, l, m, a, m, r, l, tip, m, m, tip, r);
+    }
+  }
+}
+
+function planting(root, phase, time) {
+  const plants = surface(),
+    paths = surface(),
+    heads = surface(),
+    random = randomSequence(7339);
+  const bases = [0x78934d, 0x487334, 0x99853c, 0x868372].map(color);
+  const tips = [0xa5c379, 0x95b844, 0xd9ba59, 0xd3d5bf].map(color);
+  const dry = color(0xe7c37a),
+    straw = color(0xab8634);
+  const pathTip = [0xa7b568, 0x9db15b, 0xc0ae72, 0xe2e2d0].map(color)[phase];
+  const base = bases[phase],
+    tip = tips[phase],
+    h = [0.07, 0.255, 0.265, 0.072][phase];
+  const count = [3, 8, 5, 3][phase];
+  for (let b = 0; b < bands; b++) {
+    const a = breaks[b],
+      d = breaks[b + 1],
+      level = heights[b];
+    // Transplanting lines follow the local contour at regular intervals.
+    const rows = Math.max(3, Math.ceil(((d - a) * 10) / 0.25));
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < 55; i++) {
+        const x = -4.9 + i * 0.18 + (j % 2) * 0.055 + (random() - 0.5) * 0.048;
+        const lo = contour(x, a) + 0.065,
+          hi = contour(x, d) - bankAt(x, d, phase) - 0.062;
+        const z = lo + ((hi - lo) * (j + 0.45 + (random() - 0.5) * 0.19)) / rows;
+        const vigour = (0.79 + 0.31 * random()) * (0.95 + 0.08 * Math.cos(x * 1.56 + z * 2));
+        const orient = random() * PI * 2;
+        const pHeight = h * vigour;
+        for (let k = 0; k < count; k++) {
+          const theta = orient + k * 2.41 + random() * 0.32;
+          const bend =
+            (phase === 0 ? 0.037 : phase === 3 ? 0.048 : phase === 1 ? 0.13 : 0.103) *
+            (0.72 + 0.66 * random());
+          blade(
+            plants,
+            x + (random() - 0.5) * 0.02,
+            level - 0.004,
+            z + (random() - 0.5) * 0.02,
+            theta,
+            pHeight * (0.71 + 0.45 * random()),
+            bend,
+            phase === 1 ? 0.012 : 0.0065,
+            base,
+            tip,
+            phase === 1 || phase === 2 ? vigour : 0.24,
+          );
+        }
+        if (phase === 2 && (i + j) % 2 === 0)
+          panicle(heads, x, level, z, orient, pHeight * 1.04, straw, dry, random);
+      }
+    }
+    for (let k = 0; k < 360; k++) {
+      const x = random() * 9.96 - 4.98,
+        s = contour(x, d),
+        bw = bankAt(x, d, phase);
+      const q = random(),
+        z = s - bw * (q < 0.6 ? 0.1 + 0.18 * random() : 0.73 + 0.13 * random());
+      const y = level + 0.052 + 0.007 * Math.sin(4.4 * x + b * 1.7);
+      const lh = (phase === 3 ? 0.034 : 0.045) * (0.52 + random());
+      for (let l = 0; l < 2; l++)
+        blade(paths, x, y, z, random() * PI * 2, lh, 0.022 + 0.015 * random(), 0.0038, base, pathTip, 0.12);
+    }
+  }
+  addSurface(root, plants, leafMaterial(time), false);
+  addSurface(root, paths, leafMaterial(time), false);
+  addSurface(root, heads, leafMaterial(time), false);
+}
+
+export function buildTerraces(root, phase) {
+  const time = { value: 0 };
+  land(root, phase, time);
+  planting(root, phase, time);
+  return {
+    focus: [0.4, 0.75, contour(0.4, 0.58)],
+    update(t) {
+      time.value = t;
+    },
+  };
+}
