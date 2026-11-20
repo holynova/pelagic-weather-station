@@ -6,7 +6,7 @@ Turn a miniature ocean in your hand. A fishing boat rides the swell, a navigatio
 
 ![The fishing boat and sea cutaway during a thunderstorm](./assets/screenshot.png)
 
-[Cloudflare demo (verification pending)](https://pelagic-weather-station.xiaosang.cc/) · [GitHub repository (publication pending)](https://github.com/holynova/pelagic-weather-station)
+[Cloudflare demo](https://pelagic-weather-station.xiaosang.cc/) · [GitHub repository (publication pending)](https://github.com/holynova/pelagic-weather-station)
 
 ## Explore
 
