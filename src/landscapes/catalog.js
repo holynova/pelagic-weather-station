@@ -1,3 +1,10 @@
+export const tideSunDirections = [
+  [-7, 7.5, 3],
+  [-8, 6, 3],
+  [-7, 5.5, 2],
+  [-8, 3.8, -3],
+];
+
 export const atlas = {
   lake: {
     title: '高山湖泊',
@@ -42,8 +49,8 @@ export const atlas = {
     cycleEn: 'TIDAL CYCLE',
     phases: [
       ['满潮', 'HIGH WATER', '岩脊露出海面，浅色细浪沿岩缘聚拢。', '#38555c', '#ffebc7'],
-      ['退潮', 'EBB TIDE', '水位退下，层层岩理和湿亮的藻带逐渐显露。', '#456463', '#f5e5c8'],
-      ['低潮', 'LOW WATER', '靠近潮池边缘，可以看到成簇的藤壶和贴着湿石的褐藻。', '#4c5e56', '#ffe1ac'],
+      ['退潮', 'EBB TIDE', '沿礁沟看水线后退，刚露出的湿岩比高处的干岩颜色更深。', '#456463', '#f5e5c8'],
+      ['低潮', 'LOW WATER', '外海退去，岩窝里还留着一汪水。点「细看」可以看到池沿的藤壶。', '#4c5e56', '#ffe1ac'],
       ['暮涨', 'FLOOD TIDE', '暮色照进水道，回涨的海水再次漫过礁盘。', '#5c5158', '#ffa874'],
     ],
   },
@@ -53,7 +60,7 @@ export const atlas = {
     cycle: '一季稻作',
     cycleEn: 'RICE CALENDAR',
     phases: [
-      ['春水', 'FLOODED PADDIES', '层层田埂围着新灌的水，窄窄的倒影顺着等高线转弯。', '#495f5c', '#fff1cb'],
+      ['春水', 'FLOODED PADDIES', '山脚的田刚灌满水。放低视角，两道山脊的倒影会落进田埂之间。', '#495f5c', '#fff1cb'],
       ['夏青', 'GREEN BLADES', '风从一端吹入，青苗一畦接一畦地俯下又抬起。', '#50634c', '#fff1ba'],
       ['秋穗', 'GOLDEN GRAIN', '成熟的谷粒把穗轴拉弯，迎光的一侧呈蜜金色。', '#68573c', '#ffd294'],
       ['冬霜', 'FROSTED STUBBLE', '收割后的稻茬在田面留下行列，田埂边泛起一层浅霜。', '#54616a', '#e6f1ff'],

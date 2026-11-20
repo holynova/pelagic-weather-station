@@ -1,60 +1,11 @@
 import * as THREE from 'three';
+import { bedding, bench, noise, poolLevel } from './tidal-bed.js';
+import { grainGLSL, ripples, tidalWater } from './tidal-water.js';
 
-const N = 312,
+const N = 356,
   SIDE = 10,
   BASE = -1.1;
 const clamp = THREE.MathUtils.clamp;
-const fract = (x) => x - Math.floor(x);
-function weathering(x, z) {
-  const h = (a, b) => fract(Math.sin(a * 32.47 + b * 71.71) * 14721.6);
-  const ix = Math.floor(x),
-    iz = Math.floor(z),
-    fx = fract(x),
-    fz = fract(z);
-  return THREE.MathUtils.lerp(
-    THREE.MathUtils.lerp(h(ix, iz), h(ix + 1, iz), fx),
-    THREE.MathUtils.lerp(h(ix, iz + 1), h(ix + 1, iz + 1), fx),
-    fz,
-  );
-}
-function noise(x, z) {
-  return (
-    Math.sin(x * 1.24 + Math.cos(z * 1.12)) * 0.48 +
-    Math.cos(z * 1.78 + x * 0.47) * 0.33 +
-    Math.sin(x * 3.66 - z * 2.95) * 0.19
-  );
-}
-function bench(x, z) {
-  const axes = x * 0.76 + z * 0.65,
-    along = -x * 0.65 + z * 0.76;
-  const ridge = (a, b, rx, rz) => Math.exp(-(((axes - a) / rx) ** 2 + ((along - b) / rz) ** 2));
-  const mass =
-    ridge(-1.1, 0.8, 1.7, 4.2) + 0.82 * ridge(2, -1.7, 0.88, 2.6) + 0.63 * ridge(-3.8, -3.7, 1.55, 2.2);
-  const strata = Math.sin(axes * 10.3 + along * 0.47 + noise(x * 0.6, z * 0.6) * 1.2);
-  const fold = clamp(mass * 1.5, 0, 1);
-  const seam = fract(axes * 1.74 + along * 0.047 + noise(x * 0.38, z * 0.38) * 0.23);
-  const slip = 0.18 * (2 * seam - 1) - 0.12 * Math.exp(-Math.pow((seam - 0.92) / 0.055, 2));
-  const laminations = Math.sin(axes * 47 + along * 0.91 + noise(x * 0.82, z * 0.82) * 2.2);
-  const beach = 0.016 * Math.sin(axes * 25.2 - along * 1.8 + 0.53 * Math.sin(along * 4.6));
-  const joint = Math.pow(
-    1 - Math.abs(2 * fract(along * 0.91 + axes * 0.13 + noise(x * 0.43, z * 0.43) * 0.27) - 1),
-    17,
-  );
-  return (
-    -0.61 +
-    mass * 1.41 +
-    (noise(x, z) * 0.19 +
-      strata * 0.072 +
-      slip +
-      0.022 * Math.tanh(2.7 * laminations) -
-      0.13 * joint +
-      (weathering(x * 3.5, z * 3.5) - 0.5) * 0.16 +
-      (weathering(x * 9, z * 9) - 0.5) * 0.052) *
-      fold +
-    0.025 * Math.cos(z * 3 + x * 1.3) +
-    beach * (1 - fold)
-  );
-}
 // Both layers use identical sample coordinates. The water reuses the actual
 // displaced reef elevations, including thin laminae that can break the surface.
 function grid(n, write, colors, depths) {
@@ -117,6 +68,58 @@ function walls(top, bottom, mat, root) {
   root.add(m);
   return m;
 }
+// Orthographic rays through the rear cuts can miss the finite bed below the
+// water surface. Continue the same mineral bed just for those rays. The slab
+// intersection in the material clips this geometry to the visible water volume.
+function submergedContinuation(terrain, sampleColor) {
+  const positions = [],
+    colors = [],
+    indices = [];
+  const rows = [0, 0.045, 0.13, 0.31, 0.64, 1.1, 1.9, 3.4, 6.5, 12];
+  const segments = N;
+  const geometry = new THREE.BufferGeometry();
+  const boundaryNormals = [];
+  for (let side = 0; side < 4; side++) {
+    const base = positions.length / 3;
+    for (let j = 0; j < rows.length; j++)
+      for (let i = 0; i <= segments; i++) {
+        const [bx, bz] = endpoint(side, (10 * i) / segments),
+          extent = 1 + rows[j] / 5;
+        const x = bx * extent,
+          z = bz * extent;
+        const fade = THREE.MathUtils.smoothstep(rows[j], 0.15, 1.55);
+        const y = THREE.MathUtils.lerp(bench(x, z), -0.73, fade);
+        positions.push(x, y, z);
+        const c = sampleColor(x, z, y);
+        colors.push(c.r, c.g, c.b);
+        const k = base + j * (segments + 1) + i;
+        if (j === 0) {
+          const bxIndex = Math.round(((bx + 5) * N) / 10),
+            bzIndex = Math.round(((bz + 5) * N) / 10);
+          boundaryNormals.push(k, bzIndex * (N + 1) + bxIndex);
+        }
+        if (j > 0 && i > 0)
+          indices.push(k - segments - 2, k - segments - 1, k - 1, k - 1, k - segments - 1, k);
+      }
+  }
+  geometry.setIndex(indices);
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  geometry.setAttribute(
+    'poolMark',
+    new THREE.BufferAttribute(new Float32Array(positions.length / 3).fill(-2), 1),
+  );
+  const n = geometry.attributes.normal,
+    edgeNormal = terrain.attributes.normal;
+  for (let i = 0; i < boundaryNormals.length; i += 2) {
+    const k = boundaryNormals[i],
+      v = boundaryNormals[i + 1];
+    n.setXYZ(k, edgeNormal.getX(v), edgeNormal.getY(v), edgeNormal.getZ(v));
+  }
+  return geometry;
+}
+
 function random(seed) {
   return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) | 0) >>> 0) / 4294967296;
 }
@@ -249,127 +252,187 @@ function specimens(root, waterLevel) {
     ),
   );
 }
-export function buildTide(root, phase) {
-  const wl = [0.61, 0.15, -0.22, 0.39][phase],
-    levels = { value: wl },
+function cobbles(root) {
+  const rand = random(1813);
+  for (let variant = 0; variant < 3; variant++) {
+    const shape = new THREE.IcosahedronGeometry(1, 2);
+    const pos = shape.attributes.position,
+      color = [];
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i),
+        y = pos.getY(i),
+        z = pos.getZ(i);
+      const wear = noise(1.9 * x + variant, 2.1 * z + y);
+      const radius = 0.97 + 0.12 * wear;
+      pos.setXYZ(i, x * radius, y * radius * (0.89 + 0.07 * z), z * radius);
+      const band = Math.exp(-59 * (y + 0.35 * x - 0.21 * z + 0.07 * wear) ** 2);
+      const k = 0.79 + 0.17 * wear + 0.28 * band;
+      color.push(k, k * 0.97, k * 0.9);
+    }
+    shape.computeVertexNormals();
+    shape.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+    const matrices = [],
+      shades = [],
+      o = new THREE.Object3D();
+    for (let i = 0; i < 260; i++) {
+      const x = rand() * 9.6 - 4.8,
+        z = rand() * 9.6 - 4.8;
+      const y = bench(x, z);
+      if (y > 0.05 || y < -0.72 || noise(x * 0.74 + 2, z * 0.74) < 0.22) continue;
+      const scale = 0.035 + 0.115 * rand() ** 2;
+      o.position.set(x, y + 0.03 * scale, z);
+      o.rotation.set(rand() * 0.27, rand() * 6.28, rand() * 0.36);
+      o.scale.set(scale * (1.1 + rand() * 0.47), scale * (0.45 + 0.34 * rand()), scale);
+      o.updateMatrix();
+      matrices.push(o.matrix.clone());
+      shades.push(new THREE.Color().setHSL(0.08 + rand() * 0.035, 0.07 + rand() * 0.12, 0.2 + rand() * 0.16));
+    }
+    const stones = new THREE.InstancedMesh(
+      shape,
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.57 }),
+      matrices.length,
+    );
+    matrices.forEach((m, i) => {
+      stones.setMatrixAt(i, m);
+      stones.setColorAt(i, shades[i]);
+    });
+    stones.castShadow = stones.receiveShadow = true;
+    root.add(stones);
+  }
+}
+
+export function buildTide(root, phase, { fromLevel } = {}) {
+  const target = [0.66, 0.1, -0.42, 0.4][phase];
+  const initial = Number.isFinite(fromLevel) ? fromLevel : target;
+  const level = { value: initial },
     clock = { value: 0 };
-  const sand = new THREE.Color('#b99d76'),
-    shale = new THREE.Color('#575c5b'),
-    wet = new THREE.Color('#3d4745'),
-    lichen = new THREE.Color('#818554');
-  const count = (N + 1) * (N + 1),
-    bedSamples = new Float32Array(count),
-    bedColors = new Float32Array(3 * count);
-  const c = new THREE.Color();
+  const sand = new THREE.Color('#bca789'),
+    shale = new THREE.Color('#766f64');
+  const slate = new THREE.Color('#535d5e'),
+    oxide = new THREE.Color('#946e54');
+  const lichens = new THREE.Color('#a09b66');
+  const count = (N + 1) ** 2;
+  const bed = new Float32Array(count),
+    retained = new Float32Array(count);
+  const bedColors = new Float32Array(3 * count),
+    c = new THREE.Color();
+  function substrateColor(x, z, y) {
+    const field = noise(0.81 * x, 0.81 * z);
+    const s = bedding(x, z);
+    const mineral = noise(0.65 * s + 0.95, 0.24 * z + 7);
+    const crease = 0.5 + 0.5 * Math.sin(8.4 * s + 0.92 * Math.sin(2.25 * s) + 0.18 * z);
+    c.copy(sand)
+      .lerp(shale, THREE.MathUtils.smoothstep(y + 0.1 * field, -0.63, -0.06))
+      .lerp(slate, clamp(0.23 + 0.35 * mineral + 0.21 * crease, 0, 0.76))
+      .lerp(oxide, THREE.MathUtils.smoothstep(mineral, 0.18, 0.83) * 0.53)
+      .lerp(lichens, THREE.MathUtils.smoothstep(y + 0.29 * field, 0.48, 0.99) * (0.18 + 0.28 * crease));
+    c.multiplyScalar(0.97 + 0.056 * field + 0.065 * noise(x * 3.8, z * 3.8) + 0.058 * crease);
+    return c;
+  }
   const terrain = grid(
     N,
     (x, z, i) => {
-      const y = bench(x, z),
-        grain = Math.sin(x * 95 + z * 47) * Math.cos(z * 81 - x * 4),
-        layer = (1 + Math.cos((x * 0.76 + z * 0.65) * 42 + z * 1.37)) * 0.5;
-      c.copy(sand)
-        .lerp(shale, clamp((y + 0.53) * 2.4, 0, 1))
-        .lerp(wet, 0.48 * clamp(1 - (y - wl) * 3, 0, 1) * clamp((y + 0.5) * 4, 0, 1));
-      c.lerp(lichen, clamp((y - 0.34) * 1.8 + noise(x * 1.7, z * 1.7) * 0.6, 0, 0.72));
-      c.multiplyScalar(
-        0.82 + layer * 0.18 + grain * 0.1 + noise(x * 3, z * 3) * 0.1 + 0.22 * weathering(x * 12, z * 12),
-      );
-      c.toArray(bedColors, 3 * i);
-      bedSamples[i] = y;
+      const y = bench(x, z);
+      substrateColor(x, z, y).toArray(bedColors, 3 * i);
+      bed[i] = y;
+      retained[i] = poolLevel(x, z);
       return y;
     },
     bedColors,
   );
-  const rockmat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74 });
+  terrain.setAttribute('poolMark', new THREE.BufferAttribute(retained, 1));
+  const rockmat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
   rockmat.onBeforeCompile = (s) => {
+    s.uniforms.tideLevel = level;
+    s.uniforms.tideTime = clock;
     s.vertexShader =
-      'varying vec3 localPoint;\n' +
-      s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n localPoint=position;');
-    s.fragmentShader =
-      'varying vec3 localPoint;\n' +
-      s.fragmentShader.replace(
-        '#include <color_fragment>',
-        '#include <color_fragment>\nfloat g=fract(sin(dot(floor(localPoint.xz*138.),vec2(27.3,91.1)))*14714.83); diffuseColor.rgb*=.91+.15*g;',
+      'attribute float poolMark; varying float poolRimLevel; varying vec3 shorePoint;\n' +
+      s.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\n shorePoint=position; poolRimLevel=poolMark;',
       );
+    s.fragmentShader =
+      'varying vec3 shorePoint; varying float poolRimLevel; uniform float tideLevel,tideTime;\n' +
+      ripples +
+      grainGLSL +
+      s.fragmentShader
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+        vec2 p=shorePoint.xz;
+        if(max(abs(p.x),abs(p.y))>5.00001){
+          vec3 ray=normalize(vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]));
+          vec2 uvDir=mix(vec2(-1.),vec2(1.),step(vec2(0.),ray.xz))*max(abs(ray.xz),vec2(.000001));
+          vec2 t0=(-5.-p)/uvDir, t1=(5.-p)/uvDir;
+          vec2 lo=min(t0,t1), hi=max(t0,t1);
+          float nearT=max(lo.x,lo.y);
+          if(nearT<0. || nearT>min(hi.x,hi.y)) discard;
+          vec3 entry=shorePoint+nearT*ray;
+          if(entry.y>tideLevel+seaHeight(entry.xz,tideTime)) discard;
+        }
+        float fleck=tideGrain(p*19.6);
+        float grain=tideGrain(mat2(.8,.6,-.6,.8)*p*61.);
+        float speck=(grain-.5)*(1.-smoothstep(.3,1.1,length(fwidth(p))*61.));
+        float wet=1.-smoothstep(-.02,.19,shorePoint.y-max(tideLevel,poolRimLevel)+.038*(fleck-.5));
+        diffuseColor.rgb*= (.93+.15*fleck+.14*speck)*mix(1.,.59,wet);
+        float vein=tideGrain(vec2(6.1*p.x+5.3*p.y,1.7*p.y)+2.3*tideGrain(p));
+        diffuseColor.rgb+=vec3(.041,.035,.024)*smoothstep(.84,.96,vein);`,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          '#include <roughnessmap_fragment>\n roughnessFactor=mix(.87,.33,wet);',
+        );
   };
   const rock = new THREE.Mesh(terrain, rockmat);
-  rock.castShadow = true;
-  rock.receiveShadow = true;
+  rock.castShadow = rock.receiveShadow = true;
   root.add(rock);
+  const backfill = new THREE.Mesh(submergedContinuation(terrain, substrateColor), rockmat);
+  backfill.receiveShadow = true;
+  root.add(backfill);
   const sediment = new THREE.MeshStandardMaterial({
-    color: '#716857',
-    roughness: 0.9,
-    side: THREE.DoubleSide,
+    color: '#706b60',
+    roughness: 0.92,
+    side: THREE.FrontSide,
   });
   sediment.onBeforeCompile = (s) => {
     s.vertexShader =
-      'varying vec3 pp;\n' +
-      s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n pp=position;');
+      'varying vec3 sectionPoint;\n' +
+      s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n sectionPoint=position;');
     s.fragmentShader =
-      'varying vec3 pp;\n' +
+      'varying vec3 sectionPoint;\n' +
+      grainGLSL +
       s.fragmentShader.replace(
         '#include <color_fragment>',
-        '#include <color_fragment>\nfloat k=pp.y+sin(pp.x*.7+pp.z*.4)*.065;float bands=sin(k*36.)+sin(k*92.);diffuseColor.rgb*=.72+.15*bands+.12*sin(k*13.);',
+        `#include <color_fragment>
+        vec2 section=vec2(sectionPoint.x+sectionPoint.z,sectionPoint.y);
+        float grains=tideGrain(section*14.6),fold=tideGrain(section*1.04);
+        float band=sin(section.y*23.+section.x*1.18+2.7*fold);
+        diffuseColor.rgb*=.75+.13*fold+.13*grains+.075*band;
+        diffuseColor.rgb+=vec3(.016,.014,.009)*smoothstep(.74,.97,band);`,
       );
   };
   walls(bench, () => BASE, sediment, root);
-  const marine = [
-    ['#19545c', '#80b1ab'],
-    ['#226168', '#a5d1bd'],
-    ['#32746f', '#b6d1b6'],
-    ['#335862', '#b6a694'],
-  ][phase];
-  const surf = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    uniforms: {
-      time: clock,
-      level: levels,
-      deep: { value: new THREE.Color(marine[0]) },
-      skyTone: { value: new THREE.Color(marine[1]) },
-    },
-    vertexShader: `uniform float time,level; attribute float bed;varying float dep;varying vec3 v;void main(){
-      v=position;float w=.018*sin(v.x*3.3+v.z*1.4+time*2.)+.01*sin(v.z*6.-time*2.6+sin(v.x*2.));
-      float capillary=.0034*sin(v.x*21.-v.z*13.+sin(v.z*3.4+time*.3)+time*3.7);
-      v.y=level+w+capillary;dep=v.y-bed;gl_Position=projectionMatrix*modelViewMatrix*vec4(v,1.);}`,
-    fragmentShader: `uniform float time;uniform vec3 deep,skyTone;varying float dep;varying vec3 v;
-    void main(){if(dep<.001)discard;float x=v.x,z=v.z;float a=sin(z*19.+x*3.2+sin(x*5.+time*.55)*1.3+sin(z*1.8-x*3.1)-time*2.35);
-      float b=sin(z*6.2-x*2.42+sin(x*2.9-z*2.+time*.47)*1.04+time*1.45);
-      float shimmer=smoothstep(1.30,1.54,a*.69+b*.83)*(.5+.5*sin(x*2.7-z));
-      float fringe=(1.-smoothstep(.018,.12,dep))*(.4+.6*smoothstep(-.55,.78,a+b*.37));
-      vec3 col=mix(deep,skyTone,.13+shimmer*.4+.035*b);col=mix(col,vec3(.86,.9,.82),fringe*.73);
-      gl_FragColor=vec4(col,clamp(.23+dep*.79+shimmer*.14+fringe*.48,.22,.93));
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-    }`,
-  });
-  const water = new THREE.Mesh(
-    grid(N, () => wl, null, bedSamples),
-    surf,
-  );
+  const materials = tidalWater(clock, level, phase);
+  const waterGeo = grid(N, () => target, null, bed);
+  waterGeo.setAttribute('retained', new THREE.BufferAttribute(retained, 1));
+  const water = new THREE.Mesh(waterGeo, materials.surface);
   water.renderOrder = 3;
   root.add(water);
-  const edgeMaterial = new THREE.MeshStandardMaterial({
-    color: marine[0],
-    transparent: true,
-    opacity: 0.79,
-    roughness: 0.27,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  const edge = walls(
-    (x, z) => Math.max(bench(x, z), wl),
-    (x, z) => bench(x, z),
-    edgeMaterial,
-    root,
-  );
-  edge.renderOrder = 2;
-  specimens(root, wl);
+  const edge = walls(bench, bench, materials.edge, root);
+  const rim = new Float32Array(edge.geometry.attributes.position.count);
+  for (let i = 0; i < rim.length; i += 2) rim[i] = 1;
+  edge.geometry.setAttribute('rim', new THREE.BufferAttribute(rim, 1));
+  // Both end rows start on the bed; their shader lifts the upper row at runtime.
+  edge.frustumCulled = false;
+  specimens(root, target);
+  cobbles(root);
   return {
-    focus: [1.85, 0.3, -0.35],
+    focus: [-1.17, 0.27, -0.54],
+    getLevel: () => level.value,
     update(t) {
+      const progress = THREE.MathUtils.smootherstep(t, 0, 3.4);
+      level.value = THREE.MathUtils.lerp(initial, target, progress) + 0.008 * Math.sin(t * 0.54);
       clock.value = t;
-      levels.value = wl + 0.009 * Math.sin(t * 0.6);
     },
   };
 }

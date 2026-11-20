@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { tideSunDirections } from './catalog.js';
 
 function release(group) {
   const materials = new Set(),
@@ -68,6 +69,17 @@ function eavesWeather(root, snow) {
     attr.needsUpdate = true;
   };
 }
+
+// Offsets are in model space. Both wide views look inland from the open foreground.
+const landscapeViews = {
+  rice: { center: [0, 1.25, 0], wide: [8, 9.8, 16], detail: [6, 6.8, 16] },
+  tide: { center: [0, -0.05, 0], wide: [8.8, 11, 14.6], detail: [6, 15.4, 13] },
+};
+const sunPaths = {
+  tide: tideSunDirections,
+  dunes: [[-10, 3, 2], [-3, 12, 2], [-7, 3, -6], [5, 4, -7]],
+};
+
 export function stage(host, id) {
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.8));
@@ -79,8 +91,9 @@ export function stage(host, id) {
   host.append(renderer.domElement);
   const scene = new T.Scene(),
     cam = new T.OrthographicCamera(-10, 10, 7, -7, 0.1, 110);
-  const center = new T.Vector3(0, 0.8, 0);
-  cam.position.set(12, 12, 12).add(center);
+  const preset = landscapeViews[id];
+  const center = new T.Vector3(...(preset?.center ?? [0, 0.8, 0]));
+  cam.position.set(...(preset?.wide ?? [12, 12, 12])).add(center);
   const orbit = new OrbitControls(cam, renderer.domElement);
   orbit.target.copy(center);
   orbit.enableDamping = true;
@@ -152,7 +165,8 @@ export function stage(host, id) {
       h = host.clientHeight,
       ar = w / h,
       small = w < 760;
-    const height = Math.max(small ? 11.2 : id === 'court' ? 13.25 : 12.6, (small ? 15.6 : 19.4) / ar);
+    const fullHeight = id === 'court' || id === 'rice' ? 13.25 : 12.6;
+    const height = Math.max(small ? 11.2 : fullHeight, (small ? 15.6 : 19.4) / ar);
     cam.left = (-height * ar) / 2;
     cam.right = -cam.left;
     cam.top = height / 2;
@@ -163,19 +177,19 @@ export function stage(host, id) {
   }
   new ResizeObserver(size).observe(host);
   size();
-  function setView(close, immediate = false) {
+  const offset = new T.Vector3();
+  const angle = new T.Spherical();
+  function setView(close, orient = true) {
     detail = close;
     const target = close ? new T.Vector3(...asset.focus) : center.clone();
-    const inspectionZoom = { lake: 3, pine: 3.4, court: 3.2, dunes: 3.3, tide: 3.8, rice: 4.1 };
-    goal = { target, zoom: close ? inspectionZoom[id] : 1 };
-    if (immediate) {
-      cam.position.add(target.clone().sub(orbit.target));
-      orbit.target.copy(target);
-      cam.zoom = goal.zoom;
-      cam.updateProjectionMatrix();
-      goal = null;
-      orbit.update();
-    }
+    const inspectionZoom = { lake: 3, pine: 3.4, court: 3.2, dunes: 3.3, tide: 2.85, rice: 4.1 };
+    goal = {
+      target,
+      zoom: close ? inspectionZoom[id] : 1,
+      angle: preset && orient
+        ? new T.Spherical().setFromVector3(offset.fromArray(close ? preset.detail : preset.wide))
+        : null,
+    };
   }
   orbit.addEventListener('start', () => {
     goal = null;
@@ -189,13 +203,28 @@ export function stage(host, id) {
     asset?.update?.(age, dt);
     weather?.(age);
     if (goal) {
-      const v = 1 - Math.exp(-dt * 8.3),
-        move = goal.target.clone().sub(orbit.target).multiplyScalar(v);
-      cam.position.add(move);
-      orbit.target.add(move);
+      const v = 1 - Math.exp(-dt * 8.3);
+      offset.subVectors(cam.position, orbit.target);
+      let angularError = 0;
+      if (goal.angle) {
+        angle.setFromVector3(offset);
+        const delta = goal.angle.theta - angle.theta;
+        const yaw = Math.atan2(Math.sin(delta), Math.cos(delta));
+        const pitch = goal.angle.phi - angle.phi;
+        angle.theta += yaw * v;
+        angle.phi += pitch * v;
+        offset.setFromSpherical(angle);
+        angularError = Math.abs(yaw) + Math.abs(pitch);
+      }
+      orbit.target.lerp(goal.target, v);
+      cam.position.copy(orbit.target).add(offset);
       cam.zoom += (goal.zoom - cam.zoom) * v;
       cam.updateProjectionMatrix();
-      if (move.length() < 0.0003 && Math.abs(goal.zoom - cam.zoom) < 0.0005) goal = null;
+      if (
+        orbit.target.distanceTo(goal.target) < 0.001 &&
+        Math.abs(goal.zoom - cam.zoom) < 0.0005 &&
+        angularError < 0.001
+      ) goal = null;
     }
     orbit.update();
     needle.setAttribute('transform', 'rotate(' + (-orbit.getAzimuthalAngle() * 180) / Math.PI + ' 32 32)');
@@ -217,7 +246,7 @@ export function stage(host, id) {
   return {
     change(build, i, state) {
       const next = new T.Group();
-      const nextAsset = build(next, i);
+      const nextAsset = build(next, i, { fromLevel: asset?.getLevel?.() });
       if (group) {
         asset?.dispose?.();
         release(group);
@@ -229,25 +258,17 @@ export function stage(host, id) {
       const day = id === 'dunes',
         dim = day && i === 3,
         overcast = (id === 'pine' && i === 2) || (id === 'court' && i === 0);
-      const dir = day
-        ? [
-            [-10, 3, 2],
-            [-3, 12, 2],
-            [-7, 3, -6],
-            [5, 4, -7],
-          ][i]
-        : i === 2
-          ? [-6, 8, 2]
-          : [-7, 10, 5];
+      const shore = id === 'tide';
+      const dir = sunPaths[id]?.[i] ?? (i === 2 ? [-6, 8, 2] : [-7, 10, 5]);
       sun.position.set(...dir);
       sun.color.set(state[4]);
       sun.intensity = dim ? 1.4 : overcast ? 1.35 : 2.65;
       hemi.color.set(dim ? '#a3b9d3' : '#e5eff7');
-      hemi.groundColor.set(dim ? '#464d63' : '#9b8b75');
+      hemi.groundColor.set(dim ? '#464d63' : shore ? '#697b79' : '#9b8b75');
       hemi.intensity = dim ? 0.65 : 1.51;
       age = 0;
       shadowTime = -Infinity;
-      if (detail) setView(true);
+      if (detail) setView(true, false);
       asset.update?.(0, 0);
     },
     setView,

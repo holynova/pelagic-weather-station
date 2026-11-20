@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildTerraceMountains, mountainFoot, ridgeProfilesTexture } from './terrace-mountains.js';
 import {
   randomSequence,
   surface,
@@ -18,7 +19,8 @@ const PI = Math.PI;
 
 function contour(x, s) {
   const bends = 0.34 * x + 1.01 * Math.sin(0.68 * x + s * 1.1) + 0.29 * Math.sin(1.21 * x - 0.45 + s * 3.8);
-  return -5 + 10 * s + Math.sin(PI * s) * bends;
+  const foot = mountainFoot(x);
+  return foot + (5 - foot) * (s + 0.10 * Math.sin(PI * s) * bends);
 }
 
 function bankAt(x, s, phase) {
@@ -49,8 +51,10 @@ function leafMaterial(time) {
 
 function waterMaterial(time) {
   const mat = standard({ metalness: 0.32, roughness: 0.2 });
+  mat.ridgeProfiles = ridgeProfilesTexture();
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.riceTime = time;
+    shader.uniforms.ridgeProfiles = { value: mat.ridgeProfiles };
     shader.vertexShader = shader.vertexShader.replace(
       '#include <common>',
       '#include <common>\nvarying vec3 fieldPos;',
@@ -61,7 +65,27 @@ function waterMaterial(time) {
     );
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <common>',
-      '#include <common>\nvarying vec3 fieldPos;uniform float riceTime;',
+      `#include <common>
+      varying vec3 fieldPos;
+      uniform float riceTime;
+      uniform sampler2D ridgeProfiles;
+      // Intersect the reflected ray with each crest. Refine x once for
+      // the ridge's changing depth as the viewer orbits around the fields.
+      float reflectedRidge(vec3 ray, float farRidge) {
+        float distanceZ = mix(-3.48, -4.54, farRidge) - fieldPos.z;
+        float t = distanceZ / ray.z;
+        float x = fieldPos.x + ray.x * t;
+        vec4 both = texture2D(ridgeProfiles, vec2(0.5 + x * 0.1, 0.5));
+        vec2 profile = mix(both.rg, both.ba, farRidge);
+        t = (profile.y * 4.0 - 5.0 - fieldPos.z) / ray.z;
+        x = fieldPos.x + t * ray.x;
+        both = texture2D(ridgeProfiles, vec2(0.5 + x * 0.1, 0.5));
+        profile = mix(both.rg, both.ba, farRidge);
+        float rayY = fieldPos.y + t * ray.y;
+        float edge = profile.x * 6.0 - rayY;
+        return smoothstep(-0.075, 0.14, edge) * (1.0 - smoothstep(4.86, 5.0, abs(x)))
+          * smoothstep(0.0, 0.24, t) * smoothstep(1.70, 2.10, rayY);
+      }`,
     );
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <color_fragment>',
@@ -72,6 +96,18 @@ function waterMaterial(time) {
       float broken=smoothstep(-.28,.68,sin(p.x*12.3+p.y*4.+.8*sin(p.y*3.+riceTime*.38)));
       float sky=.5+.5*sin(.86*p.x-.71*p.y+sin(p.x*1.35)*.48);
       diffuseColor.rgb *= .93+.12*sky+.015*curl;
+      vec3 towardEye = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
+      vec3 waterNormal = normalize(vec3(.012*curl, 1., .013*fine + .009*curl));
+      vec3 reflected = reflect(-towardEye, waterNormal);
+      float fresnel = .18 + .53 * pow(1. - max(dot(towardEye, waterNormal), 0.), 2.);
+      vec3 skyReflection = vec3(.36,.53,.55);
+      if (reflected.z < -.045) {
+        float farPeak = reflectedRidge(reflected, 1.);
+        float nearPeak = reflectedRidge(reflected, 0.);
+        skyReflection = mix(skyReflection, vec3(.112,.178,.193), farPeak);
+        skyReflection = mix(skyReflection, vec3(.062,.115,.097), nearPeak);
+      }
+      diffuseColor.rgb = mix(diffuseColor.rgb, skyReflection, fresnel);
       diffuseColor.rgb += vec3(.035,.056,.061)*smoothstep(.72,.985,fine)*broken*(.45+.55*sky);
     `,
     );
@@ -111,12 +147,11 @@ function frostMaterial() {
   return mat;
 }
 
-function land(root, phase, time) {
+function land(root, phase, time, mountainEdges) {
   const plots = surface(),
     rims = surface(),
     earth = surface();
   const front = [],
-    back = [],
     left = [],
     right = [];
   const base = [0x709899, 0x4b6332, 0x8a7642, 0xbcc3ba].map(color)[phase];
@@ -202,7 +237,6 @@ function land(root, phase, time) {
           ),
         );
       }
-      if (band === 0) back.push([x, y, start]);
       if (band === bands - 1) front.push([x, y + 0.006 + wiggle, end]);
       if (i === 0 || i === N) {
         const path = i === 0 ? left : right;
@@ -232,7 +266,7 @@ function land(root, phase, time) {
   addSurface(root, earth, standard({ side: THREE.DoubleSide }));
   sideProfiles(
     root,
-    [back.slice().reverse(), front, left, right.slice().reverse()],
+    [...mountainEdges, front, left, right.slice().reverse()],
     [
       [0, color(0x433b34)],
       [0.1, color(0x514339)],
@@ -432,7 +466,8 @@ function planting(root, phase, time) {
 
 export function buildTerraces(root, phase) {
   const time = { value: 0 };
-  land(root, phase, time);
+  const mountainEdges = buildTerraceMountains(root, phase);
+  land(root, phase, time, mountainEdges);
   planting(root, phase, time);
   return {
     focus: [0.4, 0.75, contour(0.4, 0.58)],
