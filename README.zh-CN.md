@@ -6,7 +6,7 @@
 
 ![暴风雨中的渔船与海洋剖面实景](./assets/screenshot.png)
 
-[Cloudflare 在线体验](https://pelagic-weather-station.xiaosang.cc/) · [GitHub 源码（待发布）](https://github.com/holynova/pelagic-weather-station)
+[Cloudflare 在线体验](https://pelagic-weather-station.xiaosang.cc/) · [GitHub 源码](https://github.com/holynova/pelagic-weather-station)
 
 ## 观察微景
 
